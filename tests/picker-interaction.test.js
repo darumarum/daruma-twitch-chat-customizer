@@ -292,6 +292,96 @@ function setupFullPicker(extraDeps = {}) {
   };
 }
 
+function messageComposer(app, label = 'シェア', disabled = false) {
+  const input = { value: 'Kappa', isConnected: true, querySelector: () => null,
+    closest: () => input };
+  const scope = { parentElement: app.body, querySelector: () => input };
+  const button = { type: 'button', textContent: label, disabled, parentElement: scope,
+    getAttribute: () => null, querySelector: () => null,
+    closest: selector => selector.includes('role="button"') ? button : null };
+  return { input, scope, button };
+}
+const waitForSend = () => new Promise(resolve => setTimeout(resolve, 80));
+
+for (const event of ['mousedown', 'click']) {
+  test(`${event} outside the editor closes the picker including black chat footer padding`, () => {
+    const app = setupFullPicker();
+    for (const target of [app.body, app.chatInput, app.rewardsTriggerBtn]) {
+      app.picker.open();
+      for (const handler of app.docListeners.get(event)) handler({ target,
+        composedPath: () => [target, app.chatInput, app.body] });
+      assert.equal(app.picker.isOpen(), false);
+    }
+    app.picker.destroy();
+  });
+
+  test(`${event} inside the editor or picker preserves the open picker`, () => {
+    const app = setupFullPicker(); app.picker.open();
+    const host = app.body.children.find(el => el.id === 'tcc-emote-picker-host');
+    const editor = { closest: selector => selector.includes('textarea') ? editor : null };
+    for (const target of [editor, host]) {
+      for (const handler of app.docListeners.get(event)) handler({ target, composedPath: () => [target] });
+      assert.equal(app.picker.isOpen(), true);
+    }
+    app.picker.destroy();
+  });
+}
+
+for (const label of ['シェア', 'メッセージを送信', 'Share', 'Send', 'チャット']) {
+  test(`sending from ${label} closes the picker when the composer clears or disappears`, async () => {
+    const app = setupFullPicker();
+    app.picker.open();
+    const { input, button } = messageComposer(app, label);
+    for (const handler of app.docListeners.get('click')) handler({ target: button });
+    if (label === 'シェア') input.isConnected = false;
+    else input.value = '';
+    await waitForSend();
+    assert.equal(app.picker.isOpen(), false);
+    app.picker.destroy();
+  });
+}
+
+test('a delayed successful send closes the picker after the old 150ms cutoff', async () => {
+  const app = setupFullPicker(); app.picker.open();
+  const { input, button } = messageComposer(app);
+  for (const handler of app.docListeners.get('click')) handler({ target: button });
+  await new Promise(resolve => setTimeout(resolve, 200));
+  assert.equal(app.picker.isOpen(), true);
+  input.value = '';
+  await waitForSend();
+  assert.equal(app.picker.isOpen(), false);
+  app.picker.destroy();
+});
+
+test('form submission and Enter in alternate composers close after success', async () => {
+  for (const event of ['submit', 'keydown']) {
+    const app = setupFullPicker(); app.picker.open();
+    const { input, scope } = messageComposer(app);
+    for (const handler of app.docListeners.get(event)) handler({ target: event === 'submit' ? scope : input, key: 'Enter' });
+    input.value = '';
+    await waitForSend();
+    assert.equal(app.picker.isOpen(), false);
+    app.picker.destroy();
+  }
+});
+
+test('failed sends, disabled buttons, IME, and modified Enter leave the picker open', async () => {
+  for (const mode of ['failed', 'disabled', 'ime', 'shift', 'ctrl']) {
+    const app = setupFullPicker(); app.picker.open();
+    const { input, button } = messageComposer(app, 'Send', mode === 'disabled');
+    if (mode === 'failed' || mode === 'disabled') {
+      for (const handler of app.docListeners.get('click')) handler({ target: button });
+    } else {
+      for (const handler of app.docListeners.get('keydown')) handler({ target: input, key: 'Enter',
+        isComposing: mode === 'ime', shiftKey: mode === 'shift', ctrlKey: mode === 'ctrl' });
+    }
+    if (mode !== 'failed') input.value = '';
+    await waitForSend();
+    assert.equal(app.picker.isOpen(), true, mode);
+    app.picker.destroy();
+  }
+});
+
 test('mutual close: opening Emote Picker notifies rewards and tcc:rewards-opened / clicking rewards trigger closes Emote Picker', () => {
   const app = setupFullPicker();
   app.picker.open();

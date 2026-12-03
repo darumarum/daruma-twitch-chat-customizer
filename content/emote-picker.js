@@ -23,18 +23,6 @@
     const onCollapsedChange = typeof deps.onCollapsedChange === 'function' ? deps.onCollapsedChange : async () => {};
     const onSizeCommit = typeof deps.onSizeCommit === 'function' ? deps.onSizeCommit : async () => {};
 
-    const REWARDS_TRIGGER_SELECTOR = [
-      'button[aria-label="ビッツとポイントの残高"]',
-      'button[aria-label="Bits and Points balance"]',
-      'button[aria-label="チャンネルポイント"]',
-      'button[aria-label="Channel Points"]',
-      'button[aria-label*="ポイント"]',
-      'button[aria-label*="Channel Points"]',
-      '[data-test-selector="community-points-summary"] button',
-      '[data-a-target="community-points-summary"] button',
-      '.community-points-summary button'
-    ].join(', ');
-
     let state = {
       settings: DEFAULT_SETTINGS,
       catalog: { groups: {}, updatedAt: 0 },
@@ -69,6 +57,7 @@
     let themeObserver = null;
     let inputResizeObserver = null;
     let sendCloseTimer = null;
+    const MESSAGE_INPUT_SELECTOR = 'textarea:not([type="search"]), [data-slate-editor="true"], [contenteditable="true"][role="textbox"], [contenteditable="true"][data-a-target="chat-input"]';
     let resizeHandles = null;
     let resizeBadgeEl = null;
     let activeResize = null;
@@ -1961,22 +1950,59 @@
       };
       if (!hasDraft()) return;
       clearTimeout(sendCloseTimer);
-      // Let Twitch process the event. Failed sends, IME confirmation and
-      // autocomplete leave the draft intact, so the picker stays open.
-      sendCloseTimer = setTimeout(() => {
+      // Special message composers may disappear on success or clear only after
+      // the server responds. Failed sends keep their draft and the picker open.
+      const deadline = Date.now() + 5000;
+      const check = () => {
         sendCloseTimer = null;
-        if (isOpen && input.isConnected && !hasDraft()) close();
-      }, 150);
+        if (!isOpen) return;
+        if (!input.isConnected || !hasDraft()) { close(); return; }
+        if (Date.now() < deadline) sendCloseTimer = setTimeout(check, 50);
+      };
+      sendCloseTimer = setTimeout(check, 0);
+    }
+
+    function findMessageInput(node) {
+      // Find the clicked button's composer, not a different chat or whisper.
+      for (let scope = node, depth = 0; scope && scope !== document.body && depth < 10;
+          scope = scope.parentElement, depth++) {
+        const input = scope.querySelector?.(MESSAGE_INPUT_SELECTOR);
+        if (input && (!hostEl || !hostEl.contains(input))) return input;
+      }
+      return null;
+    }
+
+    function handleDocumentSubmit(e) {
+      closeAfterSend(findMessageInput(e.target));
+    }
+
+    function getSendButton(target) {
+      const button = target?.closest?.('button, [role="button"], input[type="submit"]');
+      if (!button) return null;
+      const label = [button.getAttribute('data-a-target'), button.getAttribute('aria-label'),
+        button.textContent, button.value].filter(Boolean).join(' ');
+      return button.type === 'submit' || /(?:send|submit|share|送信|シェア|共有|チャット)/i.test(label)
+        ? button : null;
+    }
+
+    function closeOnOutsideInteraction(e) {
+      if (!isOpen) return;
+      const path = e.composedPath?.() || [e.target];
+      if (path.includes(hostEl) || hostEl?.contains(e.target)) return;
+      // Only the actual editor and its send/picker controls are inside.
+      // The chat-input wrapper also contains footer buttons and black padding.
+      const input = e.target?.closest?.(MESSAGE_INPUT_SELECTOR);
+      const pickerButton = e.target?.closest?.('[data-a-target="emote-picker-button"]');
+      const sendButton = getSendButton(e.target);
+      if (input || pickerButton || (sendButton && findMessageInput(sendButton))) return;
+      close();
     }
 
     function handleDocumentClick(e) {
-      const sendButton = e.target && e.target.closest
-        ? e.target.closest('[data-a-target="chat-send-button"]') : null;
+      closeOnOutsideInteraction(e);
+      const sendButton = getSendButton(e.target);
       if (sendButton && !sendButton.disabled && sendButton.getAttribute('aria-disabled') !== 'true') {
-        const scope = sendButton.closest('.chat-input') || document;
-        closeAfterSend(scope.querySelector(
-          'textarea[data-a-target="chat-input"], [data-slate-editor="true"], [contenteditable="true"][data-a-target="chat-input"]'
-        ));
+        closeAfterSend(findMessageInput(sendButton));
       }
       const btn =
         e.target && e.target.closest
@@ -2031,38 +2057,13 @@
         nativeOpenAtMouseDown = false;
       }
 
-      if (!isOpen) return;
-      const rewardsTarget =
-        e.target && e.target.closest
-          ? e.target.closest(`${REWARDS_TRIGGER_SELECTOR}, .reward-center__content, .tcc-rewards-snapshot`)
-          : null;
-      if (rewardsTarget && (!hostEl || !hostEl.contains(rewardsTarget))) {
-        close();
-        return;
-      }
-      const path = e.composedPath ? e.composedPath() : [];
-      for (let i = 0; i < path.length; i++) {
-        const node = path[i];
-        if (!node || node === window || node === document) continue;
-        if (node === hostEl) return;
-        if (
-          node.matches &&
-          node.matches(
-            '.chat-input, [data-slate-editor="true"], [data-a-target="chat-input"], [data-a-target="chat-send-button"], [data-a-target="emote-picker-button"]'
-          )
-        ) {
-          return;
-        }
-      }
-      close();
+      closeOnOutsideInteraction(e);
     }
 
     function handleDocumentKeyDown(e) {
       if (isOpen && e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey &&
           !e.isComposing && e.keyCode !== 229) {
-        const input = e.target && e.target.closest ? e.target.closest(
-          'textarea[data-a-target="chat-input"], [data-slate-editor="true"], [contenteditable="true"][data-a-target="chat-input"]'
-        ) : null;
+        const input = e.target?.closest?.(MESSAGE_INPUT_SELECTOR);
         closeAfterSend(input);
       }
       if (isOpen && e.key === 'Escape') {
@@ -2113,6 +2114,7 @@
       document.addEventListener('click', handleDocumentClick, true);
       document.addEventListener('mousedown', handleDocumentMouseDown, true);
       document.addEventListener('keydown', handleDocumentKeyDown, true);
+      document.addEventListener('submit', handleDocumentSubmit, true);
       window.addEventListener('resize', handleWindowResize, { passive: true });
       if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
         window.addEventListener('tcc:rewards-opened', handleRewardsOpened);
@@ -2138,6 +2140,7 @@
       document.removeEventListener('click', handleDocumentClick, true);
       document.removeEventListener('mousedown', handleDocumentMouseDown, true);
       document.removeEventListener('keydown', handleDocumentKeyDown, true);
+      document.removeEventListener('submit', handleDocumentSubmit, true);
       window.removeEventListener('resize', handleWindowResize);
       if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
         window.removeEventListener('tcc:rewards-opened', handleRewardsOpened);
