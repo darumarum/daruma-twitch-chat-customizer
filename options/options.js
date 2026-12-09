@@ -389,36 +389,11 @@
       owner.textContent = fav.ownerName || 'Twitch';
       owner.title = fav.ownerName || 'Twitch';
 
-      const actions = document.createElement('div');
-      actions.className = 'fav-actions';
-      const lastIdx = state.favorites.length - 1;
-
-      const moveDefs = [
-        { label: '⇤', title: '先頭へ移動', to: 0, disabled: originalIndex === 0 },
-        { label: '←', title: '1つ左へ', to: originalIndex - 1, disabled: originalIndex === 0 },
-        { label: '→', title: '1つ右へ', to: originalIndex + 1, disabled: originalIndex >= lastIdx },
-        { label: '⇥', title: '末尾へ移動', to: lastIdx, disabled: originalIndex >= lastIdx }
-      ];
-      for (let m = 0; m < moveDefs.length; m++) {
-        const def = moveDefs[m];
-        const b = document.createElement('button');
-        b.type = 'button';
-        b.className = 'mini-move-btn';
-        b.textContent = def.label;
-        b.title = def.title;
-        b.disabled = def.disabled;
-        b.addEventListener('click', () =>
-          moveFavorite(originalIndex, def.to, `「${fav.token}」を #${def.to + 1} に移動しました`)
-        );
-        actions.appendChild(b);
-      }
-
       card.appendChild(rank);
       card.appendChild(removeBtn);
       card.appendChild(imgWrap);
       card.appendChild(token);
       card.appendChild(owner);
-      card.appendChild(actions);
 
       if (!isFiltering) {
         attachFavCardDrag(card, fav, originalIndex);
@@ -604,35 +579,11 @@
         previews.appendChild(more);
       }
 
-      const actions = document.createElement('div');
-      actions.className = 'channel-actions';
-      const lastIdx = ordered.length - 1;
-      const btns = [
-        { label: '⇈', title: '最上部へ', to: 0, disabled: i === 0 },
-        { label: '↑', title: '1つ上へ', to: i - 1, disabled: i === 0 },
-        { label: '↓', title: '1つ下へ', to: i + 1, disabled: i >= lastIdx },
-        { label: '⇊', title: '最下部へ', to: lastIdx, disabled: i >= lastIdx }
-      ];
-      for (let b = 0; b < btns.length; b++) {
-        const def = btns[b];
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'row-move-btn';
-        btn.textContent = def.label;
-        btn.title = def.title;
-        btn.disabled = def.disabled;
-        btn.addEventListener('click', () =>
-          moveChannelGroup(ordered, i, def.to, `「${g.displayName}」を #${def.to + 1} に移動しました`)
-        );
-        actions.appendChild(btn);
-      }
-
       row.appendChild(grip);
       row.appendChild(rank);
       row.appendChild(avatar);
       row.appendChild(meta);
       row.appendChild(previews);
-      row.appendChild(actions);
 
       attachChannelRowDrag(row, g, i, ordered);
       els.channelList.appendChild(row);
