@@ -205,6 +205,24 @@ body[data-card-size="xlarge"] {
   flex-wrap: wrap;
 }
 
+.favorite-orders {
+  justify-content: flex-start;
+  gap: 8px;
+}
+
+.favorite-orders select,
+.favorite-orders input {
+  min-width: 120px;
+  max-width: 220px;
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+}
+
 .search-box {
   position: relative;
   flex: 1;

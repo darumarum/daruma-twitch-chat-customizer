@@ -39,6 +39,11 @@
     favSearchClear: document.getElementById('fav-search-clear'),
     favHintBar: document.getElementById('fav-hint-bar'),
     favGrid: document.getElementById('fav-grid'),
+    favOrder: document.getElementById('fav-order'),
+    favOrderName: document.getElementById('fav-order-name'),
+    btnOrderCreate: document.getElementById('btn-order-create'),
+    btnOrderRename: document.getElementById('btn-order-rename'),
+    btnOrderDelete: document.getElementById('btn-order-delete'),
     btnSortFavName: document.getElementById('btn-sort-fav-name'),
     btnSortFavOwner: document.getElementById('btn-sort-fav-owner'),
     btnGotoBrowse: document.getElementById('btn-goto-browse'),
@@ -723,8 +728,45 @@
     }
   }
 
+  function renderFavoriteOrders() {
+    const orders = storage.normalizeFavoriteOrders(state.favoriteOrders, state.favorites);
+    state.favoriteOrders = orders;
+    els.favOrder.replaceChildren();
+    for (const item of orders.items) {
+      const option = document.createElement('option');
+      option.value = item.id;
+      option.textContent = item.name;
+      els.favOrder.appendChild(option);
+    }
+    els.favOrder.value = orders.activeId;
+    if (document.activeElement !== els.favOrderName) {
+      els.favOrderName.value = orders.items.find(p => p.id === orders.activeId).name;
+    }
+    els.btnOrderDelete.disabled = orders.items.length === 1;
+  }
+
+  async function changeFavoriteOrder(action) {
+    const controls = [els.favOrder, els.btnOrderCreate, els.btnOrderRename, els.btnOrderDelete];
+    controls.forEach(el => { el.disabled = true; });
+    try {
+      const next = await storage.updateFavoriteOrder(action);
+      state.favorites = next.favorites;
+      state.favoriteOrders = next.favoriteOrders;
+      // Undo from another order must not overwrite the newly selected order.
+      if (action.type !== 'rename') { undoStack = []; updateUndoButton(); }
+      renderAll();
+      showToast(action.type === 'select' ? '並び順を切り替えました' : '並び順を保存しました');
+    } catch (error) {
+      showToast(error.message);
+    } finally {
+      controls.forEach(el => { el.disabled = false; });
+      renderFavoriteOrders();
+    }
+  }
+
   function renderAll() {
     const scrollY = window.scrollY;
+    renderFavoriteOrders();
     renderStats();
     renderFavoritesTab();
     renderChannelsTab();
@@ -793,6 +835,10 @@
     });
 
     // Favorites toolbar
+    els.favOrder.addEventListener('change', () => changeFavoriteOrder({ type: 'select', id: els.favOrder.value }));
+    els.btnOrderCreate.addEventListener('click', () => changeFavoriteOrder({ type: 'create', name: els.favOrderName.value }));
+    els.btnOrderRename.addEventListener('click', () => changeFavoriteOrder({ type: 'rename', name: els.favOrderName.value }));
+    els.btnOrderDelete.addEventListener('click', () => changeFavoriteOrder({ type: 'delete' }));
     els.favSearch.addEventListener('input', () => {
       favSearch = els.favSearch.value;
       els.favSearchClear.classList.toggle('visible', favSearch.length > 0);
@@ -891,6 +937,11 @@
         state.favorites = Array.isArray(changes[STORAGE_KEYS.FAVORITES].newValue)
           ? changes[STORAGE_KEYS.FAVORITES].newValue
           : [];
+      }
+      if (changes[STORAGE_KEYS.FAVORITE_ORDERS]) {
+        const previousId = state.favoriteOrders?.activeId;
+        state.favoriteOrders = changes[STORAGE_KEYS.FAVORITE_ORDERS].newValue;
+        if (previousId !== state.favoriteOrders?.activeId) { undoStack = []; updateUndoButton(); }
       }
       if (changes[STORAGE_KEYS.GROUP_ORDER]) {
         state.groupOrder = Array.isArray(changes[STORAGE_KEYS.GROUP_ORDER].newValue)

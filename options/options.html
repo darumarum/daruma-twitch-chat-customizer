@@ -55,6 +55,14 @@
   <main class="container">
     <!-- Tab 1: Favorites Reorder -->
     <section id="panel-favorites" class="tab-panel active" role="tabpanel" aria-labelledby="tab-favorites">
+      <div class="toolbar favorite-orders">
+        <label for="fav-order">並び順</label>
+        <select id="fav-order" aria-label="お気に入りの並び順"></select>
+        <input id="fav-order-name" type="text" maxlength="40" placeholder="並び順の名前" aria-label="並び順の名前" />
+        <button type="button" id="btn-order-create" class="btn btn-secondary">複製して追加</button>
+        <button type="button" id="btn-order-rename" class="btn btn-secondary">名前を変更</button>
+        <button type="button" id="btn-order-delete" class="btn btn-secondary">削除</button>
+      </div>
       <div class="toolbar">
         <div class="search-box">
           <input type="text" id="fav-search" placeholder="スタンプ・チャンネルを検索" aria-label="お気に入りを検索" />
