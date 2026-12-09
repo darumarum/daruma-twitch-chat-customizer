@@ -210,8 +210,6 @@
 
       const startX = e.clientX;
       const startY = e.clientY;
-      const pressStartedAt = Date.now();
-      let holdCancelled = false;
       let dragging = false;
       let ghost = null;
       let hoveredIdx = index;
@@ -256,11 +254,7 @@
       function onMove(ev) {
         if (!dragging) {
           const distance = Math.hypot(ev.clientX - startX, ev.clientY - startY);
-            if (Date.now() - pressStartedAt < 450) {
-              if (distance > 8) holdCancelled = true;
-              return;
-            }
-            if (holdCancelled || distance < 6) return;
+          if (distance < 6) return;
           dragging = true;
           cardEl.classList.add('dragging-source');
 
@@ -453,8 +447,6 @@
 
       const startX = e.clientX;
       const startY = e.clientY;
-      const pressStartedAt = Date.now();
-      let holdCancelled = false;
       let dragging = false;
       let ghost = null;
       let hoveredIdx = index;
@@ -499,11 +491,7 @@
       function onMove(ev) {
         if (!dragging) {
           const distance = Math.hypot(ev.clientX - startX, ev.clientY - startY);
-            if (Date.now() - pressStartedAt < 450) {
-              if (distance > 8) holdCancelled = true;
-              return;
-            }
-            if (holdCancelled || distance < 6) return;
+          if (distance < 6) return;
           dragging = true;
           rowEl.classList.add('dragging-source');
 
