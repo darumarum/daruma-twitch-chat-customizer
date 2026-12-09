@@ -20,13 +20,13 @@
   let browseChannelFilter = '';
   let browseOnlyFav = false;
   let undoStack = [];
+  let redoStack = [];
+  let historyBusy = false;
   let toastTimer = null;
+  let previewPicker = null;
 
   const els = {
     extVersion: document.getElementById('ext-version'),
-    statFavorites: document.getElementById('stat-favorites'),
-    statGroups: document.getElementById('stat-groups'),
-    statEmotes: document.getElementById('stat-emotes'),
     btnUndo: document.getElementById('btn-undo'),
     sizeBtns: Array.from(document.querySelectorAll('.size-btn')),
     tabBtns: Array.from(document.querySelectorAll('.tab-btn')),
@@ -39,14 +39,10 @@
     favSearchClear: document.getElementById('fav-search-clear'),
     favHintBar: document.getElementById('fav-hint-bar'),
     favGrid: document.getElementById('fav-grid'),
-    favOrder: document.getElementById('fav-order'),
-    favOrderName: document.getElementById('fav-order-name'),
-    btnOrderCreate: document.getElementById('btn-order-create'),
-    btnOrderRename: document.getElementById('btn-order-rename'),
-    btnOrderDelete: document.getElementById('btn-order-delete'),
     btnSortFavName: document.getElementById('btn-sort-fav-name'),
     btnSortFavOwner: document.getElementById('btn-sort-fav-owner'),
-    btnGotoBrowse: document.getElementById('btn-goto-browse'),
+    btnCustomFavOrder: document.getElementById('btn-custom-fav-order'),
+    previewSelection: document.getElementById('preview-selection'),
     optPinCurrentChannel: document.getElementById('opt-pin-current-channel'),
     btnResetChannelOrder: document.getElementById('btn-reset-channel-order'),
     channelList: document.getElementById('channel-list'),
@@ -135,39 +131,59 @@
     return makeFallback();
   }
 
+  function historySnapshot(kind, value = state[kind]) {
+    return { kind, value: structuredClone(value),
+      customOrder: kind === 'favorites' ? structuredClone(state.customFavoriteOrder || null) : null };
+  }
+
   function pushUndo(kind, snapshot) {
-    undoStack.push({
-      kind,
-      value: JSON.parse(JSON.stringify(snapshot))
-    });
-    if (undoStack.length > 30) {
-      undoStack.shift();
-    }
+    undoStack.push(historySnapshot(kind, snapshot));
+    if (undoStack.length > 30) undoStack.shift();
+    redoStack = [];
     updateUndoButton();
   }
 
   function updateUndoButton() {
-    if (els.btnUndo) {
-      els.btnUndo.disabled = undoStack.length === 0;
+    if (els.btnUndo) els.btnUndo.disabled = historyBusy || undoStack.length === 0;
+  }
+
+  async function stepHistory(redo = false) {
+    const from = redo ? redoStack : undoStack;
+    const to = redo ? undoStack : redoStack;
+    if (historyBusy || !from.length) return;
+    historyBusy = true;
+    const entry = from.pop();
+    const current = historySnapshot(entry.kind);
+    to.push(current);
+    updateUndoButton();
+    try {
+      if (entry.kind === 'favorites') {
+        state.favorites = await storage.saveFavorites(entry.value, { customOrder: entry.customOrder });
+        state.customFavoriteOrder = entry.customOrder;
+      } else {
+        await storage.saveGroupOrder(entry.value);
+        state.groupOrder = entry.value;
+      }
+      renderAll();
+      showToast(redo ? '1つやり直しました' : '1つ戻しました');
+    } catch (error) {
+      to.pop(); from.push(entry);
+      showToast(error.message);
+    } finally {
+      historyBusy = false;
+      updateUndoButton();
     }
   }
 
-  async function performUndo() {
-    if (undoStack.length === 0) return;
-    const entry = undoStack.pop();
-    updateUndoButton();
+  function performUndo() { return stepHistory(); }
+  function performRedo() { return stepHistory(true); }
 
-    if (entry.kind === 'favorites') {
-      state.favorites = entry.value;
-      await storage.saveFavorites(entry.value);
-      renderAll();
-      showToast('お気に入りの変更を元に戻しました');
-    } else if (entry.kind === 'groupOrder') {
-      state.groupOrder = entry.value;
-      await storage.saveGroupOrder(entry.value);
-      renderAll();
-      showToast('配信者の並び順を元に戻しました');
-    }
+  function handleHistoryKeyDown(e) {
+    if ((!e.ctrlKey && !e.metaKey) || e.altKey || e.key.toLowerCase() !== 'z' || e.isComposing) return;
+    const target = document.activeElement;
+    if (target?.matches('input, textarea, select') || target?.isContentEditable) return;
+    e.preventDefault();
+    if (e.shiftKey) performRedo(); else performUndo();
   }
 
   function maybeAutoScroll(clientY) {
@@ -179,23 +195,15 @@
     }
   }
 
-  function renderStats() {
-    const ordered = storage.computeOrderedGroups(state.catalog.groups, state.groupOrder);
-    const totalEmotes = ordered.reduce((sum, g) => sum + g.emotes.length, 0);
-    els.statFavorites.textContent = String(state.favorites.length);
-    els.statGroups.textContent = String(ordered.filter(group => group.type !== 'global').length);
-    els.statEmotes.textContent = String(totalEmotes);
-  }
 
   // --- Tab 1: Favorites Reorder ---
-  async function moveFavorite(fromIdx, toIdx, label) {
-    if (fromIdx === toIdx || toIdx < 0 || toIdx >= state.favorites.length) return;
+  async function moveFavorite(fromIdx, toIdx, label, visible = state.favorites) {
+    if (fromIdx === toIdx || toIdx < 0 || toIdx >= visible.length) return;
     pushUndo('favorites', state.favorites);
-    const nextFavs = storage.reorderList(state.favorites, fromIdx, toIdx);
+    const nextFavs = storage.reorderVisibleFavorites(state.favorites, visible, fromIdx, toIdx);
     state.favorites = nextFavs;
     renderFavoritesTab();
-    renderStats();
-    await storage.saveFavorites(nextFavs);
+    await storage.saveFavorites(nextFavs, { manualOrder: true });
     showToast(label || 'お気に入りの順番を保存しました');
   }
 
@@ -208,9 +216,9 @@
     showToast(`「${token}」をお気に入りから外しました`);
   }
 
-  function attachFavCardDrag(cardEl, fav, index) {
+  function attachFavCardDrag(cardEl, fav, index, visible) {
     cardEl.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0 || favSearch.trim() !== '' || state.favorites.length < 2) return;
+      if (e.button !== 0 || favSearch.trim() !== '' || visible.length < 2) return;
       if (e.target && e.target.closest && e.target.closest('button')) return;
 
       const startX = e.clientX;
@@ -299,9 +307,9 @@
         let toIdx = hoveredIdx;
         if (placeAfter && toIdx < index) toIdx += 1;
         if (!placeAfter && toIdx > index) toIdx -= 1;
-        toIdx = Math.max(0, Math.min(state.favorites.length - 1, toIdx));
+        toIdx = Math.max(0, Math.min(visible.length - 1, toIdx));
         if (toIdx !== index) {
-          moveFavorite(index, toIdx, `「${fav.token}」を #${toIdx + 1} に移動しました`);
+          moveFavorite(index, toIdx, 'お気に入りの順番を保存しました', visible);
         }
       }
 
@@ -314,6 +322,7 @@
   function renderFavoritesTab() {
     if (!els.favGrid) return;
     const query = favSearch.trim().toLowerCase();
+    const usableIds = new Set(storage.visibleFavorites(state.favorites, state.catalog).map(f => f.id));
     const isFiltering = query.length > 0;
 
     if (els.favHintBar) {
@@ -321,7 +330,7 @@
       els.favHintBar.textContent = isFiltering ? '検索を解除すると並べ替えできます。' : '';
     }
 
-    const list = isFiltering
+    const list = (isFiltering
       ? state.favorites
           .map((fav, originalIndex) => ({ fav, originalIndex }))
           .filter(
@@ -329,7 +338,8 @@
               fav.token.toLowerCase().includes(query) ||
               String(fav.ownerName || '').toLowerCase().includes(query)
           )
-      : state.favorites.map((fav, originalIndex) => ({ fav, originalIndex }));
+      : state.favorites.map((fav, originalIndex) => ({ fav, originalIndex })))
+      .filter(({ fav }) => usableIds.has(fav.id));
 
     els.favGrid.innerHTML = '';
 
@@ -341,12 +351,6 @@
         <h3>お気に入りスタンプがまだありません</h3>
         <p style="margin:0;">「スタンプ一覧」タブから追加するか、Twitchチャットのスタンプピッカーでスタンプを右クリックして登録できます。</p>
       `;
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'btn btn-primary';
-      btn.textContent = 'スタンプ一覧からお気に入りを追加する';
-      btn.addEventListener('click', () => switchTab('browse'));
-      empty.appendChild(btn);
       els.favGrid.appendChild(empty);
       return;
     }
@@ -356,22 +360,20 @@
       const empty = document.createElement('div');
       empty.className = 'empty-box';
       const heading = document.createElement('h3');
-      heading.textContent = `「${favSearch}」に一致するお気に入りがありません`;
+      heading.textContent = isFiltering ? `「${favSearch}」に一致するお気に入りがありません`
+        : '使用できるお気に入りスタンプがありません';
       empty.appendChild(heading);
       els.favGrid.appendChild(empty);
       return;
     }
 
     els.favGrid.style.display = '';
+    const visible = list.map(({ fav }) => fav);
     for (let i = 0; i < list.length; i++) {
       const { fav, originalIndex } = list[i];
       const card = document.createElement('div');
       card.className = 'fav-card' + (isFiltering ? ' no-drag' : '');
-      card.setAttribute('data-fav-index', String(originalIndex));
-
-      const rank = document.createElement('span');
-      rank.className = 'card-rank';
-      rank.textContent = `#${originalIndex + 1}`;
+      card.setAttribute('data-fav-index', String(i));
 
       const removeBtn = document.createElement('button');
       removeBtn.type = 'button';
@@ -394,25 +396,32 @@
       owner.textContent = fav.ownerName || 'Twitch';
       owner.title = fav.ownerName || 'Twitch';
 
-      card.appendChild(rank);
       card.appendChild(removeBtn);
       card.appendChild(imgWrap);
       card.appendChild(token);
       card.appendChild(owner);
 
       if (!isFiltering) {
-        attachFavCardDrag(card, fav, originalIndex);
+        attachFavCardDrag(card, fav, i, visible);
       }
       els.favGrid.appendChild(card);
     }
   }
 
   // --- Tab 2: Channel Order Reorder ---
+  function retainHiddenChannelOrder(visibleOrder) {
+    const all = Array.from(new Set([...state.groupOrder,
+      ...storage.computeOrderedGroups(state.catalog.groups, []).map(g => g.groupId)]));
+    const visible = new Set(visibleOrder);
+    let index = 0;
+    return all.map(id => visible.has(id) ? visibleOrder[index++] : id);
+  }
+
   async function moveChannelGroup(orderedGroups, fromIdx, toIdx, label) {
     if (fromIdx === toIdx || toIdx < 0 || toIdx >= orderedGroups.length) return;
     pushUndo('groupOrder', state.groupOrder);
     const ids = orderedGroups.map((g) => g.groupId);
-    const nextOrder = storage.reorderList(ids, fromIdx, toIdx);
+    const nextOrder = retainHiddenChannelOrder(storage.reorderList(ids, fromIdx, toIdx));
     state.groupOrder = nextOrder;
     renderChannelsTab();
     renderBrowseTab();
@@ -531,7 +540,7 @@
       els.optPinCurrentChannel.checked = state.settings.picker.pinCurrentChannel !== false;
     }
 
-    const ordered = storage.computeOrderedGroups(state.catalog.groups, state.groupOrder);
+    const ordered = storage.managementGroups(state.catalog, state.groupOrder);
     els.channelList.innerHTML = '';
 
     if (ordered.length === 0) {
@@ -553,10 +562,6 @@
       const grip = document.createElement('span');
       grip.className = 'channel-grip';
       grip.textContent = '⋮⋮';
-
-      const rank = document.createElement('span');
-      rank.className = 'channel-rank';
-      rank.textContent = `#${i + 1}`;
 
       const avatar = createAvatarElement(g, 'channel-avatar', 'channel-avatar-fallback');
 
@@ -585,7 +590,6 @@
       }
 
       row.appendChild(grip);
-      row.appendChild(rank);
       row.appendChild(avatar);
       row.appendChild(meta);
       row.appendChild(previews);
@@ -597,9 +601,9 @@
 
   // --- Tab 3: Browse All Emotes & Add Favorites ---
   async function toggleEmoteFavoriteFromBrowse(emote, ownerName) {
+    if (storage.channelOnlyId(emote, state.catalog) || !storage.canUseEmote(emote, {}, state.catalog)) return;
     pushUndo('favorites', state.favorites);
     const prevLen = state.favorites.length;
-    if (storage.channelOnlyId(emote, state.catalog) || !storage.canUseEmote(emote, {}, state.catalog)) return;
     const nextFavs = storage.toggleFavorite(state.favorites, emote, ownerName, state.catalog);
     state.favorites = nextFavs;
     renderAll();
@@ -613,7 +617,7 @@
 
   function renderBrowseTab() {
     if (!els.browseSections) return;
-    const ordered = storage.computeOrderedGroups(state.catalog.groups, state.groupOrder);
+    const ordered = storage.managementGroups(state.catalog, state.groupOrder);
     const favIds = new Set(state.favorites.map((f) => f.id));
 
     // Sync channel dropdown options
@@ -707,6 +711,7 @@
         card.addEventListener('click', () => {
           toggleEmoteFavoriteFromBrowse(
             {
+              ...em,
               id: em.id,
               token: em.token,
               groupId: g.groupId,
@@ -728,49 +733,12 @@
     }
   }
 
-  function renderFavoriteOrders() {
-    const orders = storage.normalizeFavoriteOrders(state.favoriteOrders, state.favorites);
-    state.favoriteOrders = orders;
-    els.favOrder.replaceChildren();
-    for (const item of orders.items) {
-      const option = document.createElement('option');
-      option.value = item.id;
-      option.textContent = item.name;
-      els.favOrder.appendChild(option);
-    }
-    els.favOrder.value = orders.activeId;
-    if (document.activeElement !== els.favOrderName) {
-      els.favOrderName.value = orders.items.find(p => p.id === orders.activeId).name;
-    }
-    els.btnOrderDelete.disabled = orders.items.length === 1;
-  }
-
-  async function changeFavoriteOrder(action) {
-    const controls = [els.favOrder, els.btnOrderCreate, els.btnOrderRename, els.btnOrderDelete];
-    controls.forEach(el => { el.disabled = true; });
-    try {
-      const next = await storage.updateFavoriteOrder(action);
-      state.favorites = next.favorites;
-      state.favoriteOrders = next.favoriteOrders;
-      // Undo from another order must not overwrite the newly selected order.
-      if (action.type !== 'rename') { undoStack = []; updateUndoButton(); }
-      renderAll();
-      showToast(action.type === 'select' ? '並び順を切り替えました' : '並び順を保存しました');
-    } catch (error) {
-      showToast(error.message);
-    } finally {
-      controls.forEach(el => { el.disabled = false; });
-      renderFavoriteOrders();
-    }
-  }
-
   function renderAll() {
     const scrollY = window.scrollY;
-    renderFavoriteOrders();
-    renderStats();
     renderFavoritesTab();
     renderChannelsTab();
     renderBrowseTab();
+    previewPicker?.updateState(getPreviewState());
     window.scrollTo(window.scrollX, scrollY);
   }
 
@@ -824,21 +792,9 @@
     }
 
     els.btnUndo.addEventListener('click', performUndo);
-    document.addEventListener('keydown', (e) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.shiftKey) {
-        const tag = document.activeElement && document.activeElement.tagName;
-        if (tag !== 'INPUT' && tag !== 'TEXTAREA') {
-          e.preventDefault();
-          performUndo();
-        }
-      }
-    });
+    document.addEventListener('keydown', handleHistoryKeyDown);
 
     // Favorites toolbar
-    els.favOrder.addEventListener('change', () => changeFavoriteOrder({ type: 'select', id: els.favOrder.value }));
-    els.btnOrderCreate.addEventListener('click', () => changeFavoriteOrder({ type: 'create', name: els.favOrderName.value }));
-    els.btnOrderRename.addEventListener('click', () => changeFavoriteOrder({ type: 'rename', name: els.favOrderName.value }));
-    els.btnOrderDelete.addEventListener('click', () => changeFavoriteOrder({ type: 'delete' }));
     els.favSearch.addEventListener('input', () => {
       favSearch = els.favSearch.value;
       els.favSearchClear.classList.toggle('visible', favSearch.length > 0);
@@ -859,7 +815,7 @@
         .sort((a, b) => a.token.localeCompare(b.token, 'ja'));
       state.favorites = sorted;
       renderFavoritesTab();
-      await storage.saveFavorites(sorted);
+      await storage.saveFavorites(sorted, { sorted: true });
       showToast('お気に入りを名前順に並べ替えました');
     });
 
@@ -875,11 +831,16 @@
         );
       state.favorites = sorted;
       renderFavoritesTab();
-      await storage.saveFavorites(sorted);
+      await storage.saveFavorites(sorted, { sorted: true });
       showToast('お気に入りを配信者順に並べ替えました');
     });
 
-    els.btnGotoBrowse.addEventListener('click', () => switchTab('browse'));
+    els.btnCustomFavOrder.addEventListener('click', async () => {
+      pushUndo('favorites', state.favorites);
+      state.favorites = await storage.restoreCustomFavoriteOrder();
+      renderFavoritesTab();
+      showToast('カスタム順に切り替えました');
+    });
 
     // Channels toolbar
     els.optPinCurrentChannel.addEventListener('change', async () => {
@@ -891,10 +852,10 @@
     });
 
     els.btnResetChannelOrder.addEventListener('click', async () => {
-      const orderedDefault = storage.computeOrderedGroups(state.catalog.groups, []);
+      const orderedDefault = storage.managementGroups(state.catalog, []);
       if (orderedDefault.length === 0) return;
       pushUndo('groupOrder', state.groupOrder);
-      const nextOrder = orderedDefault.map((g) => g.groupId);
+      const nextOrder = retainHiddenChannelOrder(orderedDefault.map((g) => g.groupId));
       state.groupOrder = nextOrder;
       renderChannelsTab();
       renderBrowseTab();
@@ -938,10 +899,8 @@
           ? changes[STORAGE_KEYS.FAVORITES].newValue
           : [];
       }
-      if (changes[STORAGE_KEYS.FAVORITE_ORDERS]) {
-        const previousId = state.favoriteOrders?.activeId;
-        state.favoriteOrders = changes[STORAGE_KEYS.FAVORITE_ORDERS].newValue;
-        if (previousId !== state.favoriteOrders?.activeId) { undoStack = []; updateUndoButton(); }
+      if (changes[STORAGE_KEYS.FAVORITE_CUSTOM_ORDER]) {
+        state.customFavoriteOrder = changes[STORAGE_KEYS.FAVORITE_CUSTOM_ORDER].newValue;
       }
       if (changes[STORAGE_KEYS.GROUP_ORDER]) {
         state.groupOrder = Array.isArray(changes[STORAGE_KEYS.GROUP_ORDER].newValue)
@@ -962,12 +921,46 @@
     }
   }
 
+  function getPreviewState() {
+    const groups = Object.fromEntries(storage.managementGroups(state.catalog, state.groupOrder).map(g => [g.groupId, g]));
+    return { ...state, catalog: { ...state.catalog, groups },
+      settings: { ...state.settings, enabled: true, picker: { ...state.settings.picker, enabled: true } } };
+  }
+
+  function initPreview() {
+    previewPicker = globalThis.TCC.createEmotePickerManager({
+      constants, storage, preview: true,
+      onInsertEmote: async emote => {
+        const image = createEmoteImage(emote.id, emote.token, 'preview-emote');
+        const label = document.createElement('span');
+        label.textContent = emote.token;
+        els.previewSelection.replaceChildren(image, label);
+        els.previewSelection.hidden = false;
+        return { ok: true };
+      },
+      onFavoritesChange: async (favorites, options) => {
+        pushUndo('favorites', state.favorites);
+        state.favorites = await storage.saveFavorites(favorites, options);
+        renderAll();
+      },
+      onGroupOrderChange: async order => {
+        pushUndo('groupOrder', state.groupOrder);
+        state.groupOrder = await storage.saveGroupOrder(retainHiddenChannelOrder(order));
+        renderAll();
+      },
+      onCollapsedChange: async groups => { state.collapsedGroups = await storage.saveCollapsedGroups(groups); },
+      onSizeCommit: async size => { state.settings = await storage.saveSettings({ picker: size }); }
+    });
+    previewPicker.init(getPreviewState());
+  }
+
   async function init() {
     renderVersion();
     const initialTab = location.hash ? location.hash.replace(/^#/, '') : 'favorites';
     switchTab(initialTab);
     bindEvents();
     state = await storage.loadAll();
+    initPreview();
     renderAll();
   }
 

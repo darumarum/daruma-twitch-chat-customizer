@@ -835,8 +835,10 @@
       closeBtn.addEventListener('click', () => close());
 
       header.appendChild(searchWrap);
-      header.appendChild(syncBtnEl);
-      header.appendChild(nativeBtn);
+      if (!deps.preview) {
+        header.appendChild(syncBtnEl);
+        header.appendChild(nativeBtn);
+      }
       header.appendChild(closeBtn);
       panelEl.appendChild(header);
 
@@ -896,6 +898,7 @@
     }
 
     async function triggerManualSync() {
+      if (deps.preview) return;
       if (isSyncing) return;
       isSyncing = true;
       if (syncBtnEl) syncBtnEl.classList.add('spinning');
@@ -1340,7 +1343,7 @@
             const nextFavs = storage.reorderVisibleFavorites(state.favorites, visible, index, toIdx);
             state.favorites = nextFavs;
             renderBody();
-            await onFavoritesChange(nextFavs);
+            await onFavoritesChange(nextFavs, { manualOrder: true });
           }
         }
 

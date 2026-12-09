@@ -37,6 +37,10 @@
     return filterFavorites(favorites, catalog).filter(emote => canUseEmote(emote, currentChannel, catalog));
   }
 
+  function managementGroups(catalog, groupOrder) {
+    return computeOrderedGroups(catalog?.groups, groupOrder, { currentChannel: {}, catalog });
+  }
+
   function reorderVisibleFavorites(favorites, visible, fromIndex, toIndex) {
     const ids = new Set(visible.map(emote => emote.id));
     const reordered = reorderList(favorites.filter(emote => ids.has(emote.id)), fromIndex, toIndex);
@@ -288,20 +292,6 @@
     });
   }
 
-  function normalizeFavoriteOrders(raw, favorites = []) {
-    const items = [];
-    for (const item of Array.isArray(raw?.items) ? raw.items : []) {
-      if (!item || typeof item.id !== 'string' || !item.id || items.some(p => p.id === item.id)) continue;
-      items.push({ id: item.id, name: String(item.name || '並び順').slice(0, 40),
-        order: Array.from(new Set((Array.isArray(item.order) ? item.order : []).filter(id => typeof id === 'string'))) });
-    }
-    if (!items.length) items.push({ id: 'default', name: '標準', order: [] });
-    const activeId = items.some(p => p.id === raw?.activeId) ? raw.activeId : items[0].id;
-    // The existing favorites key remains the active order used by all pickers.
-    items.find(p => p.id === activeId).order = favorites.map(f => f.id);
-    return { activeId, items };
-  }
-
   function applyFavoriteOrder(favorites, order) {
     const byId = new Map(favorites.map(f => [f.id, f]));
     const result = [];
@@ -317,7 +307,7 @@
       STORAGE_KEYS.SETTINGS,
       STORAGE_KEYS.CATALOG,
       STORAGE_KEYS.FAVORITES,
-      STORAGE_KEYS.FAVORITE_ORDERS,
+      STORAGE_KEYS.FAVORITE_CUSTOM_ORDER,
       STORAGE_KEYS.GROUP_ORDER,
       STORAGE_KEYS.COLLAPSED_GROUPS
     ]);
@@ -326,8 +316,8 @@
       settings: deepMergeSettings(DEFAULT_SETTINGS, raw[STORAGE_KEYS.SETTINGS] || {}),
       catalog: raw[STORAGE_KEYS.CATALOG] || { groups: {}, updatedAt: 0 },
       favorites: filterFavorites(raw[STORAGE_KEYS.FAVORITES], raw[STORAGE_KEYS.CATALOG]),
-      favoriteOrders: normalizeFavoriteOrders(raw[STORAGE_KEYS.FAVORITE_ORDERS],
-        filterFavorites(raw[STORAGE_KEYS.FAVORITES], raw[STORAGE_KEYS.CATALOG])),
+      customFavoriteOrder: Array.isArray(raw[STORAGE_KEYS.FAVORITE_CUSTOM_ORDER])
+        ? raw[STORAGE_KEYS.FAVORITE_CUSTOM_ORDER] : null,
       groupOrder: Array.isArray(raw[STORAGE_KEYS.GROUP_ORDER]) ? raw[STORAGE_KEYS.GROUP_ORDER] : [],
       collapsedGroups: Array.isArray(raw[STORAGE_KEYS.COLLAPSED_GROUPS])
         ? raw[STORAGE_KEYS.COLLAPSED_GROUPS]
@@ -405,47 +395,34 @@
     return result;
   }
 
-  function saveFavorites(favorites) {
+  function saveFavorites(favorites, options = {}) {
     return queueFavoriteUpdate(async () => {
-      const raw = await storageGet([STORAGE_KEYS.CATALOG, STORAGE_KEYS.FAVORITE_ORDERS]);
+      const raw = await storageGet([STORAGE_KEYS.CATALOG, STORAGE_KEYS.FAVORITES, STORAGE_KEYS.FAVORITE_CUSTOM_ORDER]);
       const safeList = filterFavorites(favorites, raw[STORAGE_KEYS.CATALOG]);
-      const orders = normalizeFavoriteOrders(raw[STORAGE_KEYS.FAVORITE_ORDERS], safeList);
-      await storageSet({ [STORAGE_KEYS.FAVORITES]: safeList, [STORAGE_KEYS.FAVORITE_ORDERS]: orders });
+      let customOrder = raw[STORAGE_KEYS.FAVORITE_CUSTOM_ORDER];
+      if (Object.prototype.hasOwnProperty.call(options, 'customOrder')) {
+        customOrder = options.customOrder;
+      } else if (options.manualOrder) {
+        customOrder = safeList.map(f => f.id);
+      } else if (!Array.isArray(customOrder)) {
+        const baseline = options.sorted
+          ? filterFavorites(raw[STORAGE_KEYS.FAVORITES], raw[STORAGE_KEYS.CATALOG]) : safeList;
+        customOrder = baseline.map(f => f.id);
+      }
+      await storageSet({ [STORAGE_KEYS.FAVORITES]: safeList,
+        [STORAGE_KEYS.FAVORITE_CUSTOM_ORDER]: customOrder });
       return safeList;
     });
   }
 
-  function updateFavoriteOrder(action) {
+  function restoreCustomFavoriteOrder() {
     return queueFavoriteUpdate(async () => {
-      const raw = await storageGet([STORAGE_KEYS.CATALOG, STORAGE_KEYS.FAVORITES, STORAGE_KEYS.FAVORITE_ORDERS]);
-      let favorites = filterFavorites(raw[STORAGE_KEYS.FAVORITES], raw[STORAGE_KEYS.CATALOG]);
-      const orders = normalizeFavoriteOrders(raw[STORAGE_KEYS.FAVORITE_ORDERS], favorites);
-      const active = orders.items.find(p => p.id === orders.activeId);
-      const name = String(action.name || '').trim().slice(0, 40);
-      if (action.type === 'create') {
-        const id = `order-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
-        const baseName = name && name !== active.name ? name : `${active.name} コピー`;
-        let nextName = baseName;
-        let suffix = 2;
-        while (orders.items.some(p => p.name === nextName)) nextName = `${baseName} ${suffix++}`;
-        orders.items.push({ id, name: nextName, order: favorites.map(f => f.id) });
-        orders.activeId = id;
-      } else if (action.type === 'select') {
-        if (!orders.items.some(p => p.id === action.id)) throw new Error('並び順が見つかりません。');
-        orders.activeId = action.id;
-      } else if (action.type === 'rename') {
-        if (!name) throw new Error('並び順の名前を入力してください。');
-        active.name = name;
-      } else if (action.type === 'delete') {
-        if (orders.items.length === 1) throw new Error('最後の並び順は削除できません。');
-        orders.items = orders.items.filter(p => p.id !== orders.activeId);
-        orders.activeId = orders.items[0].id;
-      } else throw new Error('無効な並び順操作です。');
-      const selected = orders.items.find(p => p.id === orders.activeId);
-      favorites = applyFavoriteOrder(favorites, selected.order);
-      selected.order = favorites.map(f => f.id);
-      await storageSet({ [STORAGE_KEYS.FAVORITES]: favorites, [STORAGE_KEYS.FAVORITE_ORDERS]: orders });
-      return { favorites, favoriteOrders: orders };
+      const raw = await storageGet([STORAGE_KEYS.CATALOG, STORAGE_KEYS.FAVORITES, STORAGE_KEYS.FAVORITE_CUSTOM_ORDER]);
+      const favorites = filterFavorites(raw[STORAGE_KEYS.FAVORITES], raw[STORAGE_KEYS.CATALOG]);
+      const restored = applyFavoriteOrder(favorites, Array.isArray(raw[STORAGE_KEYS.FAVORITE_CUSTOM_ORDER])
+        ? raw[STORAGE_KEYS.FAVORITE_CUSTOM_ORDER] : favorites.map(f => f.id));
+      await storageSet({ [STORAGE_KEYS.FAVORITES]: restored });
+      return restored;
     });
   }
 
@@ -474,7 +451,7 @@
       exportedAt: new Date().toISOString(),
       settings: state.settings,
       favorites: state.favorites,
-      favoriteOrders: state.favoriteOrders,
+      customFavoriteOrder: state.customFavoriteOrder,
       groupOrder: state.groupOrder,
       collapsedGroups: state.collapsedGroups,
       catalog: state.catalog
@@ -491,7 +468,8 @@
     }
     if (Array.isArray(data.favorites)) {
       updates[STORAGE_KEYS.FAVORITES] = data.favorites;
-      updates[STORAGE_KEYS.FAVORITE_ORDERS] = normalizeFavoriteOrders(data.favoriteOrders, data.favorites);
+      updates[STORAGE_KEYS.FAVORITE_CUSTOM_ORDER] = Array.isArray(data.customFavoriteOrder)
+        ? data.customFavoriteOrder.filter(id => typeof id === 'string') : null;
     }
     if (Array.isArray(data.groupOrder)) {
       updates[STORAGE_KEYS.GROUP_ORDER] = data.groupOrder;
@@ -521,13 +499,13 @@
 
   return {
     channelOnlyId,
-    normalizeFavoriteOrders,
     applyFavoriteOrder,
-    updateFavoriteOrder,
+    restoreCustomFavoriteOrder,
     filterFavorites,
     visibleFavorites,
     reorderVisibleFavorites,
     canUseEmote,
+    managementGroups,
     toggleFavorite,
     reorderList,
     findCurrentChannelGroupId,

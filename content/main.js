@@ -66,9 +66,9 @@
       );
     },
     onRequestSync: () => syncEmotesForCurrentPage(),
-    onFavoritesChange: async (nextFavorites) => {
+    onFavoritesChange: async (nextFavorites, options) => {
       state.favorites = nextFavorites;
-      await storage.saveFavorites(nextFavorites);
+      await storage.saveFavorites(nextFavorites, options);
     },
     onGroupOrderChange: async (nextOrder) => {
       state.groupOrder = nextOrder;

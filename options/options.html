@@ -19,20 +19,14 @@
       </div>
 
       <div class="topbar-right">
-        <div class="stats-pills">
-          <span class="pill">お気に入り <strong id="stat-favorites">0</strong></span>
-          <span class="pill">チャンネル <strong id="stat-groups">0</strong></span>
-          <span class="pill">スタンプ <strong id="stat-emotes">0</strong></span>
-        </div>
-
         <div class="size-switcher" role="group" aria-label="表示サイズ">
-          <button type="button" class="size-btn" data-size="normal">標準</button>
-          <button type="button" class="size-btn active" data-size="large">大</button>
-          <button type="button" class="size-btn" data-size="xlarge">特大</button>
+          <button type="button" class="size-btn" data-size="normal">小</button>
+          <button type="button" class="size-btn active" data-size="large">標準</button>
+          <button type="button" class="size-btn" data-size="xlarge">大</button>
         </div>
 
-        <button type="button" id="btn-undo" class="btn btn-secondary" disabled title="直前の操作を元に戻す (Ctrl+Z)">
-          ↩ 元に戻す
+        <button type="button" id="btn-undo" class="btn btn-secondary" disabled title="1つ戻す (Ctrl+Z)">
+          1つ戻す
         </button>
       </div>
     </div>
@@ -55,14 +49,6 @@
   <main class="container">
     <!-- Tab 1: Favorites Reorder -->
     <section id="panel-favorites" class="tab-panel active" role="tabpanel" aria-labelledby="tab-favorites">
-      <div class="toolbar favorite-orders">
-        <label for="fav-order">並び順</label>
-        <select id="fav-order" aria-label="お気に入りの並び順"></select>
-        <input id="fav-order-name" type="text" maxlength="40" placeholder="並び順の名前" aria-label="並び順の名前" />
-        <button type="button" id="btn-order-create" class="btn btn-secondary">複製して追加</button>
-        <button type="button" id="btn-order-rename" class="btn btn-secondary">名前を変更</button>
-        <button type="button" id="btn-order-delete" class="btn btn-secondary">削除</button>
-      </div>
       <div class="toolbar">
         <div class="search-box">
           <input type="text" id="fav-search" placeholder="スタンプ・チャンネルを検索" aria-label="お気に入りを検索" />
@@ -71,7 +57,7 @@
         <div class="toolbar-actions">
           <button type="button" id="btn-sort-fav-name" class="btn btn-secondary">名前順</button>
           <button type="button" id="btn-sort-fav-owner" class="btn btn-secondary">チャンネル順</button>
-          <button type="button" id="btn-goto-browse" class="btn btn-primary">スタンプを追加</button>
+          <button type="button" id="btn-custom-fav-order" class="btn btn-secondary">カスタム順</button>
         </div>
       </div>
 
@@ -117,11 +103,18 @@
     </section>
   </main>
 
+  <div class="manager-preview">
+    <div id="preview-selection" class="preview-selection" role="status" aria-live="polite" hidden></div>
+    <button type="button" id="btn-preview-picker" data-a-target="emote-picker-button" class="preview-picker-button" aria-label="スタンプピッカーをプレビュー" title="ピッカーをプレビュー">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8 14c1 4 7 4 8 0"/><circle cx="8.5" cy="9" r=".8"/><circle cx="15.5" cy="9" r=".8"/></svg>
+    </button>
+  </div>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
   <script src="../shared/constants.js"></script>
   <script src="../shared/emote-parser.js"></script>
   <script src="../shared/storage.js"></script>
+  <script src="../content/emote-picker.js"></script>
   <script src="options.js"></script>
 </body>
 </html>
