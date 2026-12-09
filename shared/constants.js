@@ -15,6 +15,7 @@
     CATALOG: 'tcc_catalog',
     FAVORITES: 'tcc_favorites',
     FAVORITE_CUSTOM_ORDER: 'tcc_favorite_custom_order',
+    FAVORITE_SORT_MODE: 'tcc_favorite_sort_mode',
     GROUP_ORDER: 'tcc_group_order',
     COLLAPSED_GROUPS: 'tcc_collapsed_groups'
   });

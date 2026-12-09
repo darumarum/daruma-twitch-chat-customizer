@@ -132,7 +132,7 @@
   }
 
   function historySnapshot(kind, value = state[kind]) {
-    return { kind, value: structuredClone(value),
+    return { kind, value: structuredClone(value), sortMode: state.favoriteSortMode || 'custom',
       customOrder: kind === 'favorites' ? structuredClone(state.customFavoriteOrder || null) : null };
   }
 
@@ -158,8 +158,9 @@
     updateUndoButton();
     try {
       if (entry.kind === 'favorites') {
-        state.favorites = await storage.saveFavorites(entry.value, { customOrder: entry.customOrder });
+        state.favorites = await storage.saveFavorites(entry.value, { customOrder: entry.customOrder, sortMode: entry.sortMode });
         state.customFavoriteOrder = entry.customOrder;
+        state.favoriteSortMode = entry.sortMode;
       } else {
         await storage.saveGroupOrder(entry.value);
         state.groupOrder = entry.value;
@@ -321,6 +322,10 @@
 
   function renderFavoritesTab() {
     if (!els.favGrid) return;
+    const mode = state.favoriteSortMode || 'custom';
+    for (const [button, value] of [[els.btnSortFavName, 'name'], [els.btnSortFavOwner, 'channel'], [els.btnCustomFavOrder, 'custom']]) {
+      button.setAttribute('aria-pressed', String(mode === value));
+    }
     const query = favSearch.trim().toLowerCase();
     const usableIds = new Set(storage.visibleFavorites(state.favorites, state.catalog).map(f => f.id));
     const isFiltering = query.length > 0;
@@ -814,8 +819,9 @@
         .slice()
         .sort((a, b) => a.token.localeCompare(b.token, 'ja'));
       state.favorites = sorted;
+      state.favoriteSortMode = 'name';
       renderFavoritesTab();
-      await storage.saveFavorites(sorted, { sorted: true });
+      await storage.saveFavorites(sorted, { sorted: 'name' });
       showToast('お気に入りを名前順に並べ替えました');
     });
 
@@ -830,14 +836,16 @@
             a.token.localeCompare(b.token, 'ja')
         );
       state.favorites = sorted;
+      state.favoriteSortMode = 'channel';
       renderFavoritesTab();
-      await storage.saveFavorites(sorted, { sorted: true });
+      await storage.saveFavorites(sorted, { sorted: 'channel' });
       showToast('お気に入りを配信者順に並べ替えました');
     });
 
     els.btnCustomFavOrder.addEventListener('click', async () => {
       pushUndo('favorites', state.favorites);
       state.favorites = await storage.restoreCustomFavoriteOrder();
+      state.favoriteSortMode = 'custom';
       renderFavoritesTab();
       showToast('カスタム順に切り替えました');
     });
@@ -901,6 +909,9 @@
       }
       if (changes[STORAGE_KEYS.FAVORITE_CUSTOM_ORDER]) {
         state.customFavoriteOrder = changes[STORAGE_KEYS.FAVORITE_CUSTOM_ORDER].newValue;
+      }
+      if (changes[STORAGE_KEYS.FAVORITE_SORT_MODE]) {
+        state.favoriteSortMode = changes[STORAGE_KEYS.FAVORITE_SORT_MODE].newValue || 'custom';
       }
       if (changes[STORAGE_KEYS.GROUP_ORDER]) {
         state.groupOrder = Array.isArray(changes[STORAGE_KEYS.GROUP_ORDER].newValue)

@@ -57,6 +57,19 @@ test('history can restore the custom baseline together with favorites', async ()
   assert.deepEqual(ids(await storage.restoreCustomFavoriteOrder()), ['c','a','b']);
 }));
 
+test('custom is the default selected sort mode; sorting, dragging and restoring persist their selection', async () => withStorage(async () => {
+  assert.equal((await storage.loadAll()).favoriteSortMode, 'custom');
+  await storage.saveFavorites([...favorites].reverse(), { sorted: 'name' });
+  assert.equal((await storage.loadAll()).favoriteSortMode, 'name');
+  await storage.saveFavorites(favorites, { sorted: 'channel' });
+  assert.equal((await storage.loadAll()).favoriteSortMode, 'channel');
+  await storage.restoreCustomFavoriteOrder();
+  assert.equal((await storage.loadAll()).favoriteSortMode, 'custom');
+  await storage.saveFavorites(favorites, { sorted: 'name' });
+  await storage.saveFavorites([...favorites].reverse(), { manualOrder: true });
+  assert.equal((await storage.loadAll()).favoriteSortMode, 'custom');
+}));
+
 test('management catalog excludes scoped followers and expired emotes while retaining globally usable followers', () => {
   const catalog = { allowedEmoteIds: ['local','sub','unlocked'], channelOnlyEmotes: { local: 'fufu', unlocked: 'viva' },
     globallyUsableEmoteIds: ['unlocked'], groups: {
