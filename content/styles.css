@@ -151,9 +151,8 @@ html.tcc-picker-resizing-nesw * {
   user-select: none !important;
 }
 
-/* Only the ranking carousel above chat; messages, pinned notices and input stay visible. */
-html.tcc-hide-rankings .chat-room__content > div:has(button[aria-label="前のランキングセット"]),
-html.tcc-hide-rankings .chat-room__content > div:has(button[aria-label="Previous leaderboard set"]),
-html.tcc-hide-rankings .chat-room__content > div:has(button[aria-label="Previous leaderboard"]) {
+/* A single leaderboard (including clips) has no carousel navigation buttons. */
+html.tcc-hide-rankings .chat-room__content > div:has(button[aria-label*="ランキング"]),
+html.tcc-hide-rankings .chat-room__content > div:has(button[aria-label*="leaderboard" i]) {
   display: none !important;
 }
