@@ -23,6 +23,7 @@
   const DEFAULT_SETTINGS = Object.freeze({
     enabled: true,
     chatEnabled: true,
+    hideRankings: true,
     width: Object.freeze({
       enabled: true,
       chatWidthUnit: 'px',

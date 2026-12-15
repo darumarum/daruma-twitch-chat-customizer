@@ -232,6 +232,13 @@
     });
   }
 
+  function applyRankingVisibility() {
+    // Stream Manager shares these scripts, but its layout is never modified.
+    const hide = location.hostname === 'www.twitch.tv' &&
+      state.settings.enabled !== false && state.settings.hideRankings === true;
+    document.documentElement.classList.toggle('tcc-hide-rankings', hide);
+  }
+
   function setupStorageSync() {
     storage.onChanged((changes) => {
       let settingsChanged = false;
@@ -263,6 +270,7 @@
 
       if (settingsChanged) {
         chatWidth.applySettings(state.settings);
+        applyRankingVisibility();
       }
       emotePicker.updateState(state);
     });
@@ -297,6 +305,7 @@
           const patch = msg.patch && typeof msg.patch === 'object' ? msg.patch : null;
           if (patch) {
             state.settings = deepMergeSettings(state.settings, patch);
+            applyRankingVisibility();
             if (patch.width || patch.chatEnabled !== undefined || patch.enabled !== undefined) {
               chatWidth.applySettings(state.settings);
             }
@@ -354,6 +363,7 @@
     setupRuntimeMessages();
 
     state = await storage.loadAll();
+    applyRankingVisibility();
 
     chatWidth.init(state.settings);
     emotePicker.init(state);

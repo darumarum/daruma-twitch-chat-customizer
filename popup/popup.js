@@ -27,6 +27,7 @@
     dotRewards: document.getElementById('dot-rewards'),
     enabled: document.getElementById('opt-enabled'),
     chatEnabled: document.getElementById('opt-chatEnabled'),
+    hideRankings: document.getElementById('opt-hideRankings'),
     pickerEnabled: document.getElementById('opt-pickerEnabled'),
     rewardsEnabled: document.getElementById('opt-rewardsEnabled'),
     chatControls: document.getElementById('chat-controls'),
@@ -232,6 +233,7 @@
 
     els.enabled.checked = Boolean(latestSettings.enabled);
     els.chatEnabled.checked = chatOn;
+    els.hideRankings.checked = latestSettings.hideRankings === true;
     els.pickerEnabled.checked = picker.enabled !== false;
     els.rewardsEnabled.checked = rewards.enabled !== false;
 
@@ -294,6 +296,7 @@
     const oneClickOn = rewards.oneClickRedeem !== false;
 
     els.chatEnabled.disabled = !active;
+    els.hideRankings.disabled = !active;
     els.pickerEnabled.disabled = !active;
     els.rewardsEnabled.disabled = !active;
     els.chatEnabled.closest('.switch')?.classList.toggle('is-disabled', !active);
@@ -463,6 +466,9 @@
         chatEnabled: els.chatEnabled.checked,
         width: { enabled: els.chatEnabled.checked }
       });
+    });
+    els.hideRankings.addEventListener('change', () => {
+      storage.saveSettings({ hideRankings: els.hideRankings.checked });
     });
     els.pickerEnabled.addEventListener('change', () => {
       storage.saveSettings({ picker: { enabled: els.pickerEnabled.checked } });

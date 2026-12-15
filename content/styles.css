@@ -150,3 +150,10 @@ html.tcc-picker-resizing-nesw * {
   cursor: nesw-resize !important;
   user-select: none !important;
 }
+
+/* Only the ranking carousel above chat; messages, pinned notices and input stay visible. */
+html.tcc-hide-rankings .chat-room__content > div:has(button[aria-label="前のランキングセット"]),
+html.tcc-hide-rankings .chat-room__content > div:has(button[aria-label="Previous leaderboard set"]),
+html.tcc-hide-rankings .chat-room__content > div:has(button[aria-label="Previous leaderboard"]) {
+  display: none !important;
+}
