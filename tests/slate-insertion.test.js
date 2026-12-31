@@ -22,7 +22,7 @@ test('Slate emote conversion never applies serialized token offsets to inline te
     findTwitchEmoteHandlers = () => [{fn: () => { testController.setInputValue('Kappa '); }, thisArg: null}];
     window.testInsert = handleInsertEmote;
   })();`);
-  const window = { postMessage: msg => messages.push(msg), addEventListener() {} };
+  const window = { location:{origin:"https://www.twitch.tv"}, postMessage: msg => messages.push(msg), addEventListener() {} };
   vm.runInNewContext(source, { window, document: {activeElement:input, addEventListener() {}},
     testInput:input, testController:controller, requestAnimationFrame: fn => fn(), setTimeout() {} });
   await window.testInsert({requestId:'first', token:'Kappa', emoteId:'25'});
@@ -50,7 +50,7 @@ test('Slate fallback inserts token and spacing together before normalization', a
     findTwitchEmoteHandlers = () => [];
     window.testInsert = handleInsertEmote;
   })();`);
-  const window = {postMessage: msg => messages.push(msg), addEventListener() {}};
+  const window = { location:{origin:"https://www.twitch.tv"},postMessage: msg => messages.push(msg), addEventListener() {}};
   vm.runInNewContext(source, {window, document:{activeElement:input, addEventListener(){}},
     testInput:input, testEditor:editor, requestAnimationFrame:fn=>fn(), setTimeout(){}});
   await window.testInsert({token:'Kappa',emoteId:'25',requestId:'fallback'});

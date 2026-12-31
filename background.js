@@ -1,6 +1,7 @@
 'use strict';
 
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+  if (_sender.id !== chrome.runtime.id) return false;
   if (msg?.type === 'TCC_CHAT_ZOOM' && _sender.tab?.id != null) {
     chrome.tabs.getZoom(_sender.tab.id).then(sendResponse, () => sendResponse(null));
     return true;

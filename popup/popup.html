@@ -48,7 +48,7 @@
       <div class="section-head"><h2>チャンネルポイント</h2><label class="switch"><input type="checkbox" role="switch" id="opt-rewardsEnabled" aria-label="チャンネルポイントを有効にする" /></label></div>
       <fieldset id="rewards-controls">
 
-        <label class="row toggle-row" title="右側のポイントボタンを押すと確認画面を開かずにすぐ交換します（入力が必要な報酬は通常画面が開きます）"><span>ワンクリックで交換</span><input type="checkbox" role="switch" id="opt-rewardsOneClickRedeem" /></label>
+        <label class="row toggle-row" title="報酬とポイント数を確認できた場合はすぐに交換します。入力が必要な場合や確認できない場合は詳細が開きます。"><span>ワンクリックで交換</span><input type="checkbox" role="switch" id="opt-rewardsOneClickRedeem" /></label>
         <label class="row toggle-row" id="row-rewardsPrecheckAvailability" title="ピッカーを開いたとき交換できない報酬を自動でグレー表示にします"><span>交換できない報酬をグレー表示</span><input type="checkbox" role="switch" id="opt-rewardsPrecheckAvailability" /></label>
         <label class="row toggle-row"><span>交換後に閉じる</span><input type="checkbox" role="switch" id="opt-rewardsAutoCloseOnRedeem" /></label>
         <h3>表示サイズ</h3>
@@ -63,15 +63,17 @@
       <div class="row"><span>スタンプ一覧</span><button type="button" id="btn-sync-tab" class="btn">更新</button></div>
       <h3>バックアップ</h3>
       <div class="row"><span>設定とスタンプ</span><div class="button-pair"><button type="button" id="btn-export" class="btn">書き出す</button><label class="btn file-btn" role="button" tabindex="0">読み込む<input type="file" id="input-import" accept=".json,application/json" hidden aria-label="バックアップを読み込む" /></label></div></div>
+      <p class="data-note">お気に入りと利用可能なスタンプの一覧を含みます。ファイルの共有にご注意ください。</p>
       <details><summary>データの消去と初期化</summary>
       <div class="row"><span>保存したスタンプ一覧</span><button type="button" id="btn-clear-catalog" class="btn btn-danger">消去</button></div>
       <div class="row"><span>すべての設定</span><button type="button" id="btn-reset-settings" class="btn btn-danger">リセット</button></div>
       </details>
     </section>
+    <nav class="legal"><a href="../privacy.html" target="_blank" rel="noopener">プライバシー</a><a href="../terms.html" target="_blank" rel="noopener">利用規約</a></nav>
     <div id="ext-version"></div>
   </main>
   <p id="status-msg" class="status-msg" role="status" aria-live="polite"></p>
 </div>
-<script src="../shared/constants.js"></script><script src="../shared/emote-parser.js"></script><script src="../shared/storage.js"></script><script src="popup.js"></script>
+<script src="../shared/constants.js"></script><script src="../shared/emote-parser.js"></script><script src="../shared/validation.js"></script><script src="../shared/storage.js"></script><script src="popup.js"></script>
 </body>
 </html>

@@ -6,13 +6,13 @@
     (root.TCC && root.TCC.emoteParser) ||
     (typeof require !== 'undefined' ? require('./emote-parser.js') : null);
 
-  const api = factory(constants, emoteParser);
+  const api = factory(constants, emoteParser, root.TCC?.validation || require('./validation.js'));
   root.TCC = root.TCC || {};
   root.TCC.storage = api;
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = api;
   }
-})(typeof globalThis !== 'undefined' ? globalThis : this, function (constants, emoteParser) {
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (constants, emoteParser, validation) {
   'use strict';
 
   const { STORAGE_KEYS, DEFAULT_SETTINGS, deepMergeSettings } = constants;
@@ -287,8 +287,11 @@
 
   function storageSet(items) {
     if (!hasChromeStorage()) return Promise.resolve();
-    return new Promise((resolve) => {
-      chrome.storage.local.set(items, () => resolve());
+    return new Promise((resolve, reject) => {
+      chrome.storage.local.set(items, () => {
+        if (chrome.runtime?.lastError) reject(new Error('保存できませんでした。空き容量を確認してください。'));
+        else resolve();
+      });
     });
   }
 
@@ -467,9 +470,7 @@
   }
 
   async function importData(data) {
-    if (!data || typeof data !== 'object') {
-      throw new Error('無効なJSONデータです。');
-    }
+    data = validation.backup(data);
     const updates = {};
     if (data.settings && typeof data.settings === 'object') {
       updates[STORAGE_KEYS.SETTINGS] = deepMergeSettings(DEFAULT_SETTINGS, data.settings);

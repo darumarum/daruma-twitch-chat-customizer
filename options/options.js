@@ -115,9 +115,10 @@
       return fb;
     };
 
-    if (group.avatarUrl) {
+    if (globalThis.TCC.validation.avatar(group.avatarUrl)) {
       const img = document.createElement('img');
       img.className = imgClass;
+      img.referrerPolicy = 'no-referrer';
       img.src = group.avatarUrl;
       img.alt = label;
       img.loading = 'lazy';

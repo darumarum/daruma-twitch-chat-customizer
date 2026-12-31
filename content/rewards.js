@@ -497,7 +497,9 @@
     syncResizeHandles(panel, left, width, viewportWidth);
   }
   function stateFor(item) {
-    try { return JSON.parse(item.dataset.tccRewardState || '{}'); } catch (_) { return {}; }
+    const raw = item?.dataset?.tccRewardState;
+    if (!raw || raw.length > 16384) return {};
+    try { return JSON.parse(raw) || {}; } catch (_) { return {}; }
   }
   function rewardId(panel) {
     const src = panel.querySelector('.reward-icon__image img')?.getAttribute('src') || '';
@@ -601,13 +603,41 @@
     clone.querySelectorAll('.scrollable-area').forEach((el, i) => { el.scrollTop = sourceScroll[i]?.scrollTop || 0; });
     return clone;
   }
-  function begin(panel, item, button, redeem) {
-    if (pending || redeem.disabled || isDisabled(button)) return;
-    const title = item.querySelector('p[title]').textContent.trim();
+  function price(text) {
+    const digits = text?.trim();
+    if (!/^(?:\d+|\d{1,3}(?:,\d{3})+)$/.test(digits)) return null;
+    const value = Number(digits.replace(/,/g, ''));
+    return Number.isSafeInteger(value) && value > 0 ? value : null;
+  }
+  function selection(item) {
+    const reward = stateFor(item).reward;
+    const cost = price(item.querySelector('.tcc-redeem')?.dataset.cost);
+    const title = item.querySelector('p[title]')?.textContent.trim();
+    if (!cost || !reward || typeof reward.title !== 'string' || reward.title.trim() !== title || reward.cost !== cost ||
+        !/^[\w-]{1,128}$/.test(reward.id || '') || reward.isUserInputRequired !== false) return null;
+    return {rewardId:reward.id, title, cost, path:location.pathname};
+  }
+  function matchesDetail(panel, confirm) {
+    const reward = stateFor(confirm).reward;
+    const imageId = rewardId(panel);
+    if (pending.path !== location.pathname || (imageId && imageId !== pending.rewardId)) return false;
+    if (reward && (reward.id !== pending.rewardId || reward.cost !== pending.cost ||
+        typeof reward.title !== 'string' || reward.title.trim() !== pending.title || reward.isUserInputRequired === true)) return false;
+    const shown = confirm.querySelector('[data-test-selector="RequiredPoints"]')?.textContent;
+    const amount = shown || confirm.textContent?.match(/[\d,]+/g)?.join(' ');
+    return (reward?.id || imageId) === pending.rewardId && price(amount) === pending.cost;
+  }
+  function begin(panel, item, button, redeem, original = selection(item)) {
+    if (pending || !redeem || redeem.disabled || isDisabled(button)) return;
+    const selected = selection(item);
+    if (!original || !selected || original.path !== selected.path || original.title !== selected.title ||
+        original.cost !== selected.cost || original.rewardId !== selected.rewardId) {
+      button.click(); // Unverified: leave confirmation to Twitch and the viewer.
+      return;
+    }
     const height = panel.getBoundingClientRect().height;
     pending = {
-      title,
-      rewardId: stateFor(item).reward?.id || rewardId(item),
+      ...selected,
       phase: 'opening',
       snapshot: createSnapshot(panel, redeem),
       heightLock: lockPanelHeight(panel, height)
@@ -643,7 +673,9 @@
   }
   window.addEventListener('message', event => {
     const data = event.data;
-    if (event.source !== window || data?.channel !== 'TCC_REWARDS_V1') return;
+    if (event.source !== window || event.origin !== location.origin || data?.channel !== 'TCC_REWARDS_V1') return;
+    if (!Number.isSafeInteger(data.requestId) || data.requestId < 1 ||
+        !['start','success','error','unknown'].includes(data.status)) return;
     if (!pending || pending.phase !== 'submitting') return;
     if (pending.rewardId && data.rewardId !== pending.rewardId) return;
     if (data.status === 'start') { if (!pending.requestId) pending.requestId = data.requestId; return; }
@@ -663,12 +695,11 @@
   window.addEventListener('tcc:emote-picker-opened', () => {
     closeVisibleRewards();
   });
-  window.addEventListener('tcc:rewards-preview', event => {
-    const detail = event?.detail;
-    if (!detail) return;
+  // Only the isolated extension world can change preview settings.
+  globalThis.TCC.previewRewards = detail => {
     if (detail.settings) applySettings(detail.settings);
     if (detail.openPicker) openRewardsPicker();
-  });
+  };
   if (typeof window.addEventListener === 'function') {
     window.addEventListener('resize', () => {
       if (!config.enabled) return;
@@ -805,9 +836,11 @@
         if (!pending || pending.phase === 'opening') knownUnavailable.set(key, { disabled: isDisabled(confirm), at: Date.now() });
       }
       if (pending?.phase === 'opening' && heading === pending.title && confirm && isVisible(panel)) {
-        if (needsInput || isDisabled(confirm)) finish();
+        // Allow the page-world observer one frame to attach the detail metadata.
+        if (!pending.waitedForDetail) { pending.waitedForDetail = true; schedule(); return; }
+        if (needsInput || isDisabled(confirm) || !config.oneClickRedeem ||
+            confirm.getAttribute('aria-busy') === 'true' || !matchesDetail(panel, confirm)) finish();
         else {
-          pending.rewardId ||= rewardId(panel);
           pending.phase = 'submitting';
           armTimeout(15000);
           confirm.click();
@@ -836,6 +869,7 @@
             redeem = document.createElement('button'); redeem.type = 'button'; redeem.className = 'tcc-redeem';
             redeem.addEventListener('click', event => {
               event.stopPropagation();
+              if (!event.isTrusted) return;
               if (config.oneClickRedeem) begin(panel, item, button, redeem);
               else button.click();
             });
@@ -887,7 +921,7 @@
         const item = Array.from(panel.querySelectorAll('[class*="rewardListItem--"]')).find(item => item.querySelector('p[title]')?.textContent.trim() === action.title);
         const button = item?.querySelector('button:not(.tcc-redeem)');
         if (button) {
-          if (action.redeem && config.oneClickRedeem) begin(panel, item, button, item.querySelector('.tcc-redeem'));
+          if (action.redeem && config.oneClickRedeem) begin(panel, item, button, item.querySelector('.tcc-redeem'), action.original);
           else button.click();
         }
         return;
@@ -928,7 +962,10 @@
             const row = button.closest?.('[class*="rewardListItem--"]');
             if (row) {
               const title = row.querySelector('p[title]')?.textContent.trim();
-              if (title) { pending.requested = { kind: 'reward', title, redeem: button.classList.contains('tcc-redeem') }; schedule(); }
+              if (title && event.isTrusted) {
+                pending.requested = { kind:'reward', title, redeem:button.classList.contains('tcc-redeem'), original:selection(row) };
+                schedule();
+              }
               return;
             }
             const snapshotFooter = pending.snapshot.lastElementChild;

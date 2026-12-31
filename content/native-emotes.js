@@ -47,7 +47,7 @@
     }
   }
   window.addEventListener('message', event => {
-    if (event.source !== window || event.data?.channel !== channel || event.data.type !== 'EMOTES_READY') return;
+    if (event.source !== window || event.origin !== location.origin || event.data?.channel !== channel || event.data.type !== 'EMOTES_READY') return;
     ready = true;
     for (const msg of pending.values()) if (msg.path === location.pathname) window.postMessage(msg, location.origin);
     pending.clear();

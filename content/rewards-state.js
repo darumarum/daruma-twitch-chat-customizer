@@ -56,14 +56,26 @@
     module.exports = { clean, nativeState, redemptionResult, userRedemptions };
     return;
   }
+  function identity(reward) {
+    if (!reward) return undefined;
+    const { id, title, cost, isUserInputRequired } = reward;
+    return { id, title, cost, isUserInputRequired };
+  }
   let queued = false;
   function update() {
     queued = false;
+    document.querySelectorAll('[data-test-selector="RewardText"], [data-test-selector="RequiredPoints"]').forEach(marker => {
+      const button = marker.closest?.('button');
+      if (!button?.dataset || button.closest?.('.tcc-rewards-snapshot')) return;
+      const reward = nativeState(marker).reward || nativeState(button).reward;
+      const next = JSON.stringify({reward:identity(reward)});
+      if (button.dataset.tccRewardState !== next) button.dataset.tccRewardState = next;
+    });
     document.querySelectorAll('[class*="rewardListItem--"]').forEach(item => {
       if (item.closest?.('.tcc-rewards-snapshot')) return;
       const button = item.querySelector('button:not(.tcc-redeem)');
       if (!button) return;
-      const state = JSON.stringify(nativeState(button));
+      const state = JSON.stringify({reward:identity(nativeState(button).reward)});
       if (item.dataset.tccRewardState !== state) item.dataset.tccRewardState = state;
     });
   }
@@ -83,22 +95,20 @@
     let isGql = false;
     try {
       const url = typeof input === 'string' ? input : input?.url;
-      isGql = Boolean(url && new URL(url, location.href).hostname === 'gql.twitch.tv');
-      if (isGql && typeof init?.body === 'string') {
+      isGql = Boolean(url && /^https:\/\/gql\.twitch\.tv\/gql(?:[?#]|$)/.test(url));
+      if (isGql && typeof init?.body === 'string' && /redeemcommunitypoints/i.test(init.body)) {
         const body = JSON.parse(init.body);
         operations = (Array.isArray(body) ? body : [body]).map((op, index) => ({ op, index }))
           .filter(({ op }) => /redeemcommunitypoints/i.test(op.operationName || ''))
           .map(({ op, index }) => ({ index, rewardId: op.variables?.input?.rewardID, requestId: ++sequence }));
       }
     } catch (_) {}
-    const post = (operation, status) => window.postMessage({ channel: 'TCC_REWARDS_V1', ...operation, status }, '*');
+    const post = (operation, status) => window.postMessage({ channel: 'TCC_REWARDS_V1', ...operation, status }, location.origin);
     operations.forEach(op => post(op, 'start'));
     const promise = originalFetch.apply(this, arguments);
-    if (isGql) promise.then(async response => {
+    if (operations.length) promise.then(async response => {
       try {
         const data = await response.clone().json();
-        const counts = userRedemptions(data);
-        if (counts.length) window.postMessage({ channel: 'TCC_REWARDS_V1', status: 'counts', counts }, '*');
         operations.forEach(op => post(op, response.ok ? redemptionResult(Array.isArray(data) ? data[op.index] : data) : 'error'));
       } catch (_) { operations.forEach(op => post(op, 'error')); }
     }, () => operations.forEach(op => post(op, 'error')));

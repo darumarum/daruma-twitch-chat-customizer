@@ -9,7 +9,7 @@
     try {
       window.postMessage(
         Object.assign({ channel: BRIDGE_CHANNEL, type }, data || {}),
-        '*'
+        window.location.origin
       );
     } catch (_) {
       // Ignore postMessage failures
@@ -885,13 +885,33 @@
     { capture: true, passive: true }
   );
 
+  // A page message alone is insufficient. Match a single actual picker click.
+  let selection = null;
+  document.addEventListener('click', event => {
+    selection = null;
+    if (!event.isTrusted) return;
+    const path = event.composedPath();
+    if (!path.some(node => node.id === 'tcc-emote-picker-host')) return;
+    const button = path.find(node => node.classList?.contains('tcc-emote-item'));
+    if (button) selection = {id:button.dataset.emoteId, token:button.title, at:Date.now()};
+  }, true);
+
   window.addEventListener('message', (event) => {
-    if (event.source !== window) return;
+    if (event.source !== window || event.origin !== window.location.origin) return;
     const data = event.data;
     if (!data || data.channel !== BRIDGE_CHANNEL) return;
 
     if (data.type === 'INSERT_EMOTE') {
-      enqueueInsertEmote(data);
+      if (!selection || Date.now() - selection.at > 1000 || selection.id !== data.emoteId ||
+          selection.token !== data.token || typeof data.token !== 'string' ||
+          !/^[^\s\x00-\x1f\x7f]{1,128}$/.test(data.token) || data.token.startsWith('/') ||
+          !/^[\w-]{1,128}$/.test(data.emoteId) || typeof data.requestId !== 'string' ||
+          data.requestId.length > 96 || typeof data.setId !== 'string' || data.setId.length > 128 ||
+          !['STATIC','ANIMATED'].includes(data.assetType) || typeof data.appendSpace !== 'boolean' ||
+          insertQueue.length >= 16) return;
+      selection = null;
+      const {token,emoteId,setId,assetType,appendSpace,requestId} = data;
+      enqueueInsertEmote({token,emoteId,setId,assetType,appendSpace,requestId});
     }
   });
 })();

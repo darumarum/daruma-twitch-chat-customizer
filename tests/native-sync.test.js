@@ -47,7 +47,7 @@ test('native data is replayed without extra requests, credentials or unrelated f
   assert.equal((await response.json()).data.currentUser.email,'private');
   await new Promise(resolve=>setImmediate(resolve));
   assert.equal(messages.length,0);
-  listener({source:window,data:{channel:'TCC_BRIDGE_V1',type:'EMOTES_READY'}});
+  listener({source:window,origin:"https://www.twitch.tv",data:{channel:'TCC_BRIDGE_V1',type:'EMOTES_READY'}});
   assert.equal(calls,1);
   assert.equal(messages.length,1);
   assert.equal(messages[0].completeViewerSnapshot,true);

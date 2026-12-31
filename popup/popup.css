@@ -58,3 +58,7 @@ fieldset:disabled .row.is-disabled { opacity:1; }
 
 .width-right:has(#opt-chatWidthUnit) { width:246px }
 #opt-chatWidthUnit { margin-right:auto }
+
+.data-note { font-size:12px; line-height:1.6; color:var(--muted); margin:4px 0 0 }
+.legal { display:flex; justify-content:center; gap:18px; margin:0 0 8px }
+.legal a { color:#cbb4ff; font-size:12px; text-underline-offset:3px }

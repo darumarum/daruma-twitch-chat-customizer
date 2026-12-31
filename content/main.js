@@ -98,7 +98,7 @@
       }
       window.postMessage(
         Object.assign({ channel: BRIDGE_CHANNEL, type, requestId }, payload || {}),
-        '*'
+        location.origin
       );
       if (!expectedResponseType) {
         resolve({ ok: true });
@@ -187,13 +187,17 @@
   }
 
   function setupBridgeMessageListener() {
+    let intervalStart = 0, batchCount = 0;
     window.addEventListener('message', (event) => {
-      if (event.source !== window) return;
+      if (event.source !== window || event.origin !== location.origin) return;
       const data = event.data;
       if (!data || data.channel !== BRIDGE_CHANNEL) return;
 
       if (data.type === 'GQL_RESPONSE' && data.payload) {
         if (data.path !== location.pathname || !state.settings.enabled || state.settings.picker?.enabled === false) return;
+        const now = Date.now();
+        if (now - intervalStart > 1000) { intervalStart = now; batchCount = 0; }
+        if (++batchCount > 32 || !TCC.validation.catalogMessage(data)) return;
         checkHref();
         const owner = data.payload.data?.channel;
         if (owner?.login && currentChannel.login && owner.login.toLowerCase() !== currentChannel.login) return;
@@ -211,7 +215,7 @@
         return;
       }
 
-      if (data.requestId && pendingRequests.has(data.requestId)) {
+      if (typeof data.ok === "boolean" && pendingRequests.has(data.requestId)) {
         const entry = pendingRequests.get(data.requestId);
         if (!entry.expectedResponseType || entry.expectedResponseType === data.type) {
           clearTimeout(entry.timer);
@@ -286,6 +290,7 @@
   function setupRuntimeMessages() {
     if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onMessage) {
       chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+        if (_sender.id !== chrome.runtime.id) return false;
         if (msg && msg.type === 'TCC_TRIGGER_SYNC') {
           syncEmotesForCurrentPage().then((res) => sendResponse(res));
           return true;
@@ -327,16 +332,7 @@
             (patch && (patch.rewards || patch.enabled !== undefined)) ||
             msg.openPicker === 'rewards'
           ) {
-            if (typeof CustomEvent === 'function') {
-              window.dispatchEvent(
-                new CustomEvent('tcc:rewards-preview', {
-                  detail: {
-                    settings: state.settings,
-                    openPicker: msg.openPicker === 'rewards'
-                  }
-                })
-              );
-            }
+            TCC.previewRewards?.({ settings: state.settings, openPicker: msg.openPicker === 'rewards' });
           }
           sendResponse({ ok: true });
           return false;

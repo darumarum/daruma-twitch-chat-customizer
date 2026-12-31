@@ -5,7 +5,7 @@ const vm = require('node:vm');
 
 // Exercise the real bridge message listener with a controlled React textarea.
 function setup(value, start, end, controlled) {
-  let listener;
+  let listener, click;
   const messages = [];
   class Textarea {
     constructor() {
@@ -30,9 +30,9 @@ function setup(value, start, end, controlled) {
   }
   const document = {
     querySelectorAll(selector) { return selector.includes('textarea') ? [textarea] : []; },
-    addEventListener() {}
+    addEventListener(type,fn) { if(type==='click') click=fn; }
   };
-  const window = {
+  const window = { location:{origin:'https://www.twitch.tv'},
     postMessage(msg) { messages.push(msg); },
     addEventListener(type, fn) { if (type === 'message') listener = fn; }
   };
@@ -42,9 +42,12 @@ function setup(value, start, end, controlled) {
     requestAnimationFrame(fn) { fn(); }, setTimeout() {},
     getComputedStyle() { return { lineHeight: '20px' }; }
   });
-  return { textarea, messages, async insert(appendSpace) {
-    listener({ source: window, data: { channel: 'TCC_BRIDGE_V1', type: 'INSERT_EMOTE',
-      requestId: 'test', token: 'Kappa', emoteId: '25', appendSpace } });
+  return { textarea, messages, async insert(appendSpace, trusted=true, token='Kappa', replay=false) {
+    if (!replay) click({isTrusted:trusted,composedPath:()=>[
+      {id:'tcc-emote-picker-host'}, {classList:{contains:()=>true},dataset:{emoteId:'25'},title:'Kappa'}
+    ]});
+    listener({ source: window, origin:window.location.origin, data: { channel: 'TCC_BRIDGE_V1', type: 'INSERT_EMOTE',
+      requestId: 'test', token, emoteId: '25', setId:'', assetType:'STATIC', appendSpace } });
     for (let i = 0; i < 8; i++) await Promise.resolve();
   } };
 }
@@ -68,3 +71,13 @@ for (const controlled of [false, true]) {
     assert.equal(app.textarea.value, 'Kappa');
   });
 }
+
+test('requires a matching, single-use picker gesture', async () => {
+  const app=setup('',0,0,false);
+  await app.insert(true,false);
+  await app.insert(true,true,'Other');
+  assert.equal(app.textarea.value,'');
+  await app.insert(true);
+  await app.insert(true,true,'Kappa',true);
+  assert.equal(app.textarea.value,'Kappa ');
+});

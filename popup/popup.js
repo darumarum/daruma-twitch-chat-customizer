@@ -595,7 +595,9 @@
 
     els.btnExport.addEventListener('click', async () => {
       const data = await storage.exportData();
-      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+      try { globalThis.TCC.validation.backup(data); }
+      catch { setStatus('バックアップの検証に失敗しました。保存したスタンプ一覧を確認してください。'); return; }
+      const blob = new Blob([JSON.stringify(data)], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
@@ -609,8 +611,10 @@
       const file = e.target.files && e.target.files[0];
       if (!file) return;
       try {
+        if (file.size > globalThis.TCC.validation.maxBytes) throw new Error('8 MiB 以下のファイルを選択してください。');
         const text = await file.text();
-        const json = JSON.parse(text);
+        let json;
+        try { json = JSON.parse(text); } catch { throw new Error('ファイルの形式が正しくありません。'); }
         await storage.importData(json);
         await refresh();
         setStatus('バックアップを読み込みました');

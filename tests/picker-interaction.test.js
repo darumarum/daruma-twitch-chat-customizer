@@ -19,7 +19,7 @@ function setup() {
   function advance(t) { now=t; for(const [id,timer] of [...timers]) if(timer.at<=now){timers.delete(id);timer.fn();} }
   const frames=new Map(); let frameId=0;
   const listeners={}; const shadow=element(); const nav=element();
-  const context={CSS:{escape:s=>s},performance:{now:()=>now},
+  const context={TCC:{validation:require('../shared/validation.js')},CSS:{escape:s=>s},performance:{now:()=>now},
     requestAnimationFrame:fn=>{frames.set(++frameId,fn);return frameId;},cancelAnimationFrame:id=>frames.delete(id),Date:{now:()=>now},setTimeout:(fn,ms)=>{timers.set(++timerId,{fn,at:now+ms});return timerId;},clearTimeout:id=>timers.delete(id),
     document:{createElement:element},window:{
       addEventListener:(type,fn)=>listeners[type]=fn,

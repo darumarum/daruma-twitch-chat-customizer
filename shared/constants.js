@@ -135,6 +135,7 @@
     }
 
     for (const key of Object.keys(overObj)) {
+      if (['__proto__','constructor','prototype'].includes(key)) continue;
       if (!Object.prototype.hasOwnProperty.call(result, key)) {
         const oVal = overObj[key];
         result[key] = isPlainObject(oVal)

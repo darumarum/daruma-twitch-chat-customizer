@@ -7,7 +7,7 @@ const { execFileSync } = require('node:child_process');
 const ROOT_DIR = path.resolve(__dirname, '..');
 const DEFAULT_OUT_DIR = path.join(ROOT_DIR, 'dist');
 const PACKAGE_FOLDER_NAME = 'twitch-chat-customizer';
-const ALLOWED_FILES = ['manifest.json', 'background.js', 'README.md'];
+const ALLOWED_FILES = ['manifest.json', 'background.js', 'README.md', 'privacy.html', 'terms.html'];
 const ALLOWED_DIRS = ['icons', 'shared', 'content', 'popup', 'options'];
 
 function copyDirRecursive(srcDir, destDir) {
@@ -107,8 +107,21 @@ function buildDist(options = {}) {
   }
 
   const stagedFiles = listFilesRecursive(stageDir);
+  const expected = require('./distribution-files.json');
+  if (stagedFiles.length !== expected.length || stagedFiles.some(file => !expected.includes(file.replaceAll('\\\\','/')))) {
+    throw new Error('配布ファイルの一覧が変わりました。内容を確認してください。');
+  }
+  if (JSON.stringify(stageManifest.permissions) !== '["storage"]' ||
+      JSON.stringify(stageManifest.host_permissions) !== '["https://www.twitch.tv/*","https://dashboard.twitch.tv/*"]' ||
+      stageManifest.content_scripts.some(script => script.matches.some(match => !stageManifest.host_permissions.includes(match)))) {
+    throw new Error('配布前に権限の変更を確認してください。');
+  }
   for (const relFile of stagedFiles) {
     if (relFile.endsWith('.js')) {
+      const code = fs.readFileSync(path.join(stageDir, relFile),'utf8');
+      if (/TCC_DEV_RELOAD|dev-autoreload|document\s*\.\s*cookie|chrome\.cookies|auth-token|authorization|ACTIVE_FETCH_EMOTES/i.test(code)) {
+        throw new Error('Unexpected development or credential access code: ' + relFile);
+      }
       execFileSync(process.execPath, ['--check', path.join(stageDir, relFile)], { stdio: 'pipe' });
     }
   }
@@ -124,6 +137,8 @@ function buildDist(options = {}) {
     { cwd: outDir, stdio: 'pipe' }
   );
 
+  const hash = require('node:crypto').createHash('sha256').update(fs.readFileSync(zipPath)).digest('hex');
+  fs.writeFileSync(zipPath + '.sha256', hash + '  ' + zipName + '\n');
   const zipStat = fs.statSync(zipPath);
   if (!zipStat.isFile() || zipStat.size <= 0) {
     throw new Error(`Failed to create distribution zip: ${zipPath}`);

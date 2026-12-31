@@ -1010,9 +1010,10 @@
         return fb;
       };
 
-      if (group.avatarUrl) {
+      if (globalThis.TCC.validation.avatar(group.avatarUrl)) {
         const img = document.createElement('img');
         img.className = imgClass;
+        img.referrerPolicy = 'no-referrer';
         img.src = group.avatarUrl;
         img.alt = label;
         img.draggable = false;
@@ -1030,6 +1031,7 @@
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'tcc-emote-item';
+      btn.dataset.emoteId = emote.id;
       btn.title = emote.token;
       if (extraAttrs) {
         for (const k of Object.keys(extraAttrs)) {

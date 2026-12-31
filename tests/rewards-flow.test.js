@@ -61,7 +61,9 @@ function setup(nativeDisabled = false, inputRequired = false, noConfirm = false,
       return null;
     }, appendChild(el) { redeem = el; } };
   if (options.rewardState !== undefined) item.dataset.tccRewardState = options.rewardState;
-  const confirm = { get disabled() { return typeof nativeDisabled === 'function' ? nativeDisabled(now) : nativeDisabled; }, getAttribute() { return null; }, click() { confirmClicks++; } };
+  const confirm = { dataset:{tccRewardState:JSON.stringify({reward:options.detail === undefined ?
+    {id:'reward',title:'Reward',cost:10} : options.detail})},
+    textContent:options.displayPrice || '交換 10', querySelector(){return null;}, get disabled() { return typeof nativeDisabled === 'function' ? nativeDisabled(now) : nativeDisabled; }, getAttribute() { return null; }, click() { confirmClicks++; } };
   const close = { click() { closeClicks++; phase = 'closed'; } };
   const nativeFooterBtn = options.footerButton
     ? { dataset: {}, title: '', disabled: false, click() { footerClicks++; } }
@@ -255,9 +257,10 @@ function setup(nativeDisabled = false, inputRequired = false, noConfirm = false,
       this.detail = init.detail;
     }
   }
+  const TCC = {};
   let moCallback = null;
   vm.runInNewContext(fs.readFileSync(require.resolve('../content/rewards.js'), 'utf8'), {
-    window, document, CustomEvent, location: { pathname: '/darumarum' }, Date: { now: () => now },
+    TCC, window, document, CustomEvent, location: { pathname: '/darumarum' }, Date: { now: () => now },
     chrome: { storage: { local: { get(key, fn) { fn({ tcc_settings: storedSettings }); }, set(data, fn) { storageSets.push(data); fn?.(); } }, onChanged: { addListener() {} } } },
     MutationObserver: class { constructor(fn) { moCallback = fn; } observe() {} }, requestAnimationFrame(fn) { frames.push(fn); },
     setTimeout(fn) { timers.set(++timerId, fn); return timerId; }, clearTimeout(id) { timers.delete(id); }
@@ -273,7 +276,7 @@ function setup(nativeDisabled = false, inputRequired = false, noConfirm = false,
     }
   }
   if (!options.deferFlush) flush();
-  return { panel, dialogEl, triggerBtn, nativeFooterBtn, get snapFooterBtn() { return snapFooterBtn; }, get snapBitsRadio() { return snapBitsRadio; }, docListeners, docStyle,
+  return { TCC, panel, dialogEl, triggerBtn, nativeFooterBtn, get snapFooterBtn() { return snapFooterBtn; }, get snapBitsRadio() { return snapBitsRadio; }, docListeners, docStyle,
     window, dispatchedEvents, winListeners, storageSets, CustomEvent,
     get nativeScroll() { return nativeScroll; }, get snapshotScroll() { return snapshotScroll; },
     get triggerClicks() { return triggerClicks; },
@@ -284,7 +287,7 @@ function setup(nativeDisabled = false, inputRequired = false, noConfirm = false,
     get footerClicks() { return footerClicks; }, get bitsTabClicks() { return bitsTabClicks; }, get filterClickCount() { return filterClickCount; },
     get snapshotDuringPowerups() { return snapshotDuringPowerups; },
     flush,
-    start() { redeem.click({ stopPropagation() {} }); flush(); },
+    start() { redeem.click({ isTrusted:true, stopPropagation() {} }); flush(); },
     result(status, rewardId = 'reward') { message({ source: window, data: { channel: 'TCC_REWARDS_V1', status, rewardId, requestId: 1 } }); flush(); } };
 }
 test('native disabled flag controls the list without initiating redemption during checks', () => {
@@ -483,43 +486,31 @@ test('opening a visible rewards panel dispatches tcc:rewards-opened once per ope
   assert.equal(app.dispatchedEvents.filter(e => e.type === 'tcc:rewards-opened').length, 2);
 });
 
-test('tcc:rewards-preview updates custom dimensions live and triggers auto-open once', () => {
+test('isolated preview updates custom dimensions live and triggers auto-open once', () => {
   const app = setup(false, false, false, {}, {
     withDialogTrigger: true,
     initialPhase: 'closed',
     openOnTriggerClick: false
   });
-  app.window.dispatchEvent(
-    new app.CustomEvent('tcc:rewards-preview', {
-      detail: {
+  app.TCC.previewRewards({
         settings: { enabled: true, rewards: { widthPx: 460, heightPx: 620 } },
         openPicker: true
-      }
-    })
-  );
+      });
   assert.equal(app.docStyle['--tcc-rewards-width'], '460px');
   assert.equal(app.docStyle['--tcc-rewards-height'], '620px');
   assert.equal(app.triggerClicks, 1);
   // Rapid second preview event inside cooldown window must not double-toggle the trigger button.
-  app.window.dispatchEvent(
-    new app.CustomEvent('tcc:rewards-preview', {
-      detail: {
+  app.TCC.previewRewards({
         settings: { enabled: true, rewards: { widthPx: 480, heightPx: 640 } },
         openPicker: true
-      }
-    })
-  );
+      });
   assert.equal(app.docStyle['--tcc-rewards-width'], '480px');
   assert.equal(app.docStyle['--tcc-rewards-height'], '640px');
   assert.equal(app.triggerClicks, 1);
   // Once open and prechecking, preview updates snapshot dimensions directly too.
   app.setPhase('list');
   app.flush();
-  app.window.dispatchEvent(
-    new app.CustomEvent('tcc:rewards-preview', {
-      detail: { settings: { enabled: true, rewards: { widthPx: 500, heightPx: 650 } }, openPicker: false }
-    })
-  );
+  app.TCC.previewRewards({ settings: { enabled: true, rewards: { widthPx: 500, heightPx: 650 } }, openPicker: false });
   assert.equal(app.docStyle['--tcc-rewards-width'], '500px');
   assert.equal(app.docStyle['--tcc-rewards-height'], '650px');
 });
@@ -675,4 +666,22 @@ test('a timed out background check preserves the scrolled snapshot when returnin
   assert.equal(app.phase, 'list');
   assert.equal(app.nativeScroll.scrollTop, 240);
   assert.equal(app.confirmClicks, 0);
+});
+
+for (const [label,options] of Object.entries({
+  wrongId:{detail:{id:'other',title:'Reward',cost:10}},
+  changedCost:{detail:{id:'reward',title:'Reward',cost:100}},
+  changedLabel:{displayPrice:'交換 100'}, missing:{detail:null},
+  inputRequired:{detail:{id:'reward',title:'Reward',cost:10,isUserInputRequired:true}}
+})) test('never auto-confirms '+label,()=>{
+  const app=setup(false,false,false,{},options);
+  app.start();
+  assert.equal(app.confirmClicks,0);
+  assert.equal(app.phase,'detail');
+});
+test('synthetic redemption clicks do not spend points',()=>{
+  const app=setup();
+  app.redeem.click({isTrusted:false,stopPropagation(){}});
+  app.flush();
+  assert.equal(app.confirmClicks,0);
 });

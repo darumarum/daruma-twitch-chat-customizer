@@ -15,6 +15,9 @@ test('buildDist outputs a clean, valid, dev-stripped package and zip archive', (
     assert.ok(fs.existsSync(result.stageDir));
     assert.ok(fs.existsSync(result.zipPath));
     assert.ok(result.zipSizeBytes > 0);
+    const expected = require('node:crypto').createHash('sha256').update(fs.readFileSync(result.zipPath)).digest('hex');
+    assert.equal(fs.readFileSync(result.zipPath + '.sha256','utf8').trim(),expected+'  '+path.basename(result.zipPath));
+    for (const page of ['privacy.html','terms.html','shared/validation.js']) assert.ok(result.files.some(f=>f.replaceAll('\\','/')===page));
     assert.ok(result.files.includes('README.md'));
     assert.ok(result.files.includes('manifest.json'));
 
