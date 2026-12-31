@@ -33,6 +33,11 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   const key = 'tcc_dev_reload';
   const matches = ['https://www.twitch.tv/*', 'https://dashboard.twitch.tv/*'];
   const isTwitch = url => /^https:\/\/(?:www|dashboard)\.twitch\.tv\//.test(url || '');
+  // Only disposable test tabs opt in. Existing viewing tabs are never refreshed.
+  const isTestTab = url => {
+    try { return isTwitch(url) && new URL(url).searchParams.get('tcc_test') === '1'; }
+    catch (_) { return false; }
+  };
   let checking = null;
   let lastCheck = 0;
   let candidate = '';
@@ -44,7 +49,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       await chrome.storage.local.set({ [key]: { fingerprint: saved.fingerprint } });
       await Promise.allSettled(saved.tabs.map(async previous => {
         const tab = await chrome.tabs.get(previous.id);
-        if (isTwitch(tab.url) && tab.url === previous.url) await chrome.tabs.reload(tab.id);
+        if (isTestTab(tab.url) && tab.url === previous.url) await chrome.tabs.reload(tab.id);
       }));
     }
   })();
@@ -77,6 +82,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     const tabs = await chrome.tabs.query({ url: matches });
     const targets = [];
     for (const tab of tabs) {
+      if (!isTestTab(tab.url)) continue;
       try {
         const status = await chrome.tabs.sendMessage(tab.id, { type: 'TCC_DEV_RELOAD_STATUS' }, { frameId: 0 });
         if (status?.safe === false) return { enabled: true, fingerprint: saved.fingerprint, waiting: true };

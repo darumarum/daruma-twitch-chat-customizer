@@ -156,3 +156,6 @@ html.tcc-hide-rankings .chat-room__content > div:has(button[aria-label*="ラン�
 html.tcc-hide-rankings .chat-room__content > div:has(button[aria-label*="leaderboard" i]) {
   display: none !important;
 }
+html.tcc-hide-drops-notifications [data-tcc-drops-notification] {
+  display: none !important;
+}

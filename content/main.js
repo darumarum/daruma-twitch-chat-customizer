@@ -232,6 +232,11 @@
     });
   }
 
+  function applyDropsNotificationSettings() {
+    window.postMessage({ channel: BRIDGE_CHANNEL, type: 'DROPS_NOTIFICATION_SETTINGS',
+      enabled: state.settings.enabled !== false }, '*');
+  }
+
   function applyRankingVisibility() {
     // Stream Manager shares these scripts, but its layout is never modified.
     const hide = location.hostname === 'www.twitch.tv' &&
@@ -271,6 +276,7 @@
       if (settingsChanged) {
         chatWidth.applySettings(state.settings);
         applyRankingVisibility();
+        applyDropsNotificationSettings();
       }
       emotePicker.updateState(state);
     });
@@ -306,6 +312,7 @@
           if (patch) {
             state.settings = deepMergeSettings(state.settings, patch);
             applyRankingVisibility();
+            applyDropsNotificationSettings();
             if (patch.width || patch.chatEnabled !== undefined || patch.enabled !== undefined) {
               chatWidth.applySettings(state.settings);
             }
@@ -364,6 +371,7 @@
 
     state = await storage.loadAll();
     applyRankingVisibility();
+    applyDropsNotificationSettings();
 
     chatWidth.init(state.settings);
     emotePicker.init(state);
