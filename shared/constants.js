@@ -27,6 +27,7 @@
     width: Object.freeze({
       enabled: true,
       chatWidthUnit: 'px',
+      autoPoints: [],
       chatWidthPx: 340,
       chatWidthPct: 22,
       showResizeHandle: true

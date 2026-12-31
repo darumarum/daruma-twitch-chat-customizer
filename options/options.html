@@ -73,13 +73,12 @@
           <span>ピッカーで視聴中のチャンネルを先頭に固定</span>
           <input type="checkbox" role="switch" id="opt-pin-current-channel" />
         </label>
-        <div class="toolbar-actions">
-          <button type="button" id="btn-reset-channel-order" class="btn btn-secondary">名前順に戻す</button>
-        </div>
+
       </div>
 
 
       <div id="channel-list" class="channel-list"></div>
+      <div class="order-reset"><button type="button" id="btn-reset-channel-order" class="btn btn-secondary">チャンネルを名前順に戻す</button></div>
     </section>
 
     <!-- Tab 3: Browse All & Toggle Favorites -->
@@ -114,6 +113,7 @@
   <script src="../shared/constants.js"></script>
   <script src="../shared/emote-parser.js"></script>
   <script src="../shared/storage.js"></script>
+  <script src="../content/picker-sections.js"></script>
   <script src="../content/emote-picker.js"></script>
   <script src="options.js"></script>
 </body>

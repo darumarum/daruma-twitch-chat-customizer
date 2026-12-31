@@ -26,7 +26,7 @@
 
   let requestSeq = 0;
   const pendingRequests = new Map();
-  const requestedAvatarIds = new Set();
+  let catalogWrites = Promise.resolve();
   let lastHref = location.href;
   let lastChannelLogin = extractChannelLoginFromUrl(location.href);
   let currentChannel = { id: '', login: lastChannelLogin || '' };
@@ -136,49 +136,26 @@
     const updatedCatalog = await storage.mergeAndSaveCatalog(extracted);
     state.catalog = updatedCatalog;
     emotePicker.updateState(state);
-    requestMissingAvatars();
   }
 
-  function requestMissingAvatars() {
-    const missing = storage.findMissingAvatarOwnerIds(state.catalog).filter((id) => !requestedAvatarIds.has(id));
-    if (missing.length === 0) return;
-    missing.forEach((id) => requestedAvatarIds.add(id));
-    window.postMessage(
-      {
-        channel: BRIDGE_CHANNEL,
-        type: 'FETCH_MISSING_AVATARS',
-        ownerIds: missing
-      },
-      '*'
-    );
+  function enqueueCatalog(extracted) {
+    catalogWrites = catalogWrites.then(() => processExtractedCatalogData(extracted)).catch(() => {});
+    return catalogWrites;
   }
 
   async function syncEmotesForCurrentPage() {
-    const channelLogin = extractChannelLoginFromUrl(location.href) || '';
-    const res = await sendBridgeRequest(
-      'ACTIVE_FETCH_EMOTES',
-      { channelLogin },
-      'ACTIVE_FETCH_RESULT',
-      9000
-    );
-    if (res && (res.channelID || res.channelLogin)) {
-      currentChannel = {
-        id: res.channelID ? String(res.channelID) : currentChannel.id,
-        login: res.channelLogin ? String(res.channelLogin).toLowerCase() : currentChannel.login
-      };
-      emotePicker.setCurrentChannel(currentChannel);
-    }
-    requestMissingAvatars();
-    return res;
+    if (!state.settings.enabled || state.settings.picker?.enabled === false) return {ok:false};
+    return TCC.syncNativeEmotes(emotePicker.clickNative, scanNativePickerDom);
   }
 
   function scanNativePickerDom() {
     const pickerEl = document.querySelector('[data-a-target="emote-picker"], .emote-picker');
-    if (!pickerEl) return;
+    if (!pickerEl) return false;
     const extracted = emoteParser.extractEmotesFromNativePickerDom(pickerEl);
-    if (extracted.groups.length > 0) {
-      processExtractedCatalogData(extracted);
-    }
+    if (!extracted.groups.length) return false;
+    extracted.nativeUnlocked = true;
+    enqueueCatalog(extracted);
+    return true;
   }
 
   function startNativePickerDomWatcher() {
@@ -201,7 +178,7 @@
         }
         if (sawPicker) break;
       }
-      if (sawPicker) {
+      if (sawPicker && !document.documentElement.classList.contains('tcc-reading-emotes')) {
         if (nativePickerScanTimer) clearTimeout(nativePickerScanTimer);
         nativePickerScanTimer = setTimeout(scanNativePickerDom, 450);
       }
@@ -216,8 +193,21 @@
       if (!data || data.channel !== BRIDGE_CHANNEL) return;
 
       if (data.type === 'GQL_RESPONSE' && data.payload) {
-        const extracted = emoteParser.extractEmotesFromGqlPayload(data.payload, { completeViewerSnapshot: data.completeViewerSnapshot === true, permissionChannelId: data.permissionChannelId });
-        processExtractedCatalogData(extracted);
+        if (data.path !== location.pathname || !state.settings.enabled || state.settings.picker?.enabled === false) return;
+        checkHref();
+        const owner = data.payload.data?.channel;
+        if (owner?.login && currentChannel.login && owner.login.toLowerCase() !== currentChannel.login) return;
+        if (owner?.id && owner.login && currentChannel.login && currentChannel.id !== String(owner.id)) {
+          currentChannel.id = String(owner.id);
+          emotePicker.setCurrentChannel(currentChannel);
+        }
+        if (!owner?.self && !owner?.localEmoteSets && !owner?.followerEmoteSets && !data.payload.data?.currentUser) return;
+        const extracted = emoteParser.extractEmotesFromGqlPayload(data.payload, {
+          completeViewerSnapshot: data.completeViewerSnapshot === true,
+          permissionChannelId: owner?.id || currentChannel.id
+        });
+        extracted.nativeUnlocked = !!(owner?.self || data.payload.data?.currentUser);
+        enqueueCatalog(extracted);
         return;
       }
 
@@ -230,11 +220,6 @@
         }
       }
     });
-  }
-
-  function applyDropsNotificationSettings() {
-    window.postMessage({ channel: BRIDGE_CHANNEL, type: 'DROPS_NOTIFICATION_SETTINGS',
-      enabled: state.settings.enabled !== false }, '*');
   }
 
   function applyRankingVisibility() {
@@ -276,26 +261,24 @@
       if (settingsChanged) {
         chatWidth.applySettings(state.settings);
         applyRankingVisibility();
-        applyDropsNotificationSettings();
       }
       emotePicker.updateState(state);
     });
   }
 
-  function setupNavigationWatcher() {
-    function checkHref() {
-      if (location.href === lastHref) return;
-      lastHref = location.href;
-      const nextLogin = extractChannelLoginFromUrl(lastHref);
-      chatWidth.refreshColumnTarget();
-      if (nextLogin !== lastChannelLogin) {
-        lastChannelLogin = nextLogin;
-        currentChannel = { id: '', login: nextLogin || '' };
-        emotePicker.setCurrentChannel(currentChannel);
-        setTimeout(() => syncEmotesForCurrentPage(), 900);
-      }
+  function checkHref() {
+    if (location.href === lastHref) return;
+    lastHref = location.href;
+    const nextLogin = extractChannelLoginFromUrl(lastHref);
+    chatWidth.refreshColumnTarget();
+    if (nextLogin !== lastChannelLogin) {
+      lastChannelLogin = nextLogin;
+      currentChannel = { id: '', login: nextLogin || '' };
+      emotePicker.setCurrentChannel(currentChannel);
     }
+  }
 
+  function setupNavigationWatcher() {
     window.addEventListener('popstate', checkHref);
     setInterval(checkHref, 1000);
   }
@@ -312,7 +295,6 @@
           if (patch) {
             state.settings = deepMergeSettings(state.settings, patch);
             applyRankingVisibility();
-            applyDropsNotificationSettings();
             if (patch.width || patch.chatEnabled !== undefined || patch.enabled !== undefined) {
               chatWidth.applySettings(state.settings);
             }
@@ -371,7 +353,6 @@
 
     state = await storage.loadAll();
     applyRankingVisibility();
-    applyDropsNotificationSettings();
 
     chatWidth.init(state.settings);
     emotePicker.init(state);
@@ -380,49 +361,8 @@
     startNativePickerDomWatcher();
     setupNavigationWatcher();
 
-    // Initial emote fetch shortly after page settles
-    setTimeout(() => {
-      syncEmotesForCurrentPage();
-    }, 1200);
+    window.postMessage({channel:BRIDGE_CHANNEL, type:'EMOTES_READY'}, location.origin);
   }
 
   bootstrap();
 })(typeof globalThis !== 'undefined' ? globalThis : this);
-
-// Development reloads wait for an empty draft and for pointer/redemption work
-// to finish. Nothing is sent outside this extension.
-(() => {
-  if (window.top !== window) return;
-  document.documentElement.setAttribute('data-tcc-dev-controller', '2');
-  let pressed = false;
-  let composing = false;
-  let timer;
-  document.addEventListener('pointerdown', () => { pressed = true; }, true);
-  document.addEventListener('pointerup', () => { pressed = false; }, true);
-  document.addEventListener('pointercancel', () => { pressed = false; }, true);
-  window.addEventListener('blur', () => { pressed = false; });
-  document.addEventListener('compositionstart', () => { composing = true; }, true);
-  document.addEventListener('compositionend', () => { composing = false; }, true);
-  function safe() {
-    if (pressed || composing || document.querySelector('.tcc-rewards-snapshot')) return false;
-    return !Array.from(document.querySelectorAll('textarea[data-a-target="chat-input"], [data-slate-editor="true"]')).some(editor => {
-      const text = typeof editor.value === 'string' ? editor.value : editor.textContent || '';
-      return text.replace(/[\u200B\uFEFF\s]/g, '').length > 0 || Boolean(editor.querySelector('img'));
-    });
-  }
-  chrome.runtime.onMessage.addListener((message, _sender, reply) => {
-    if (message?.type !== 'TCC_DEV_RELOAD_STATUS') return false;
-    reply({ safe: safe() }); return false;
-  });
-  function poll() {
-    try {
-      chrome.runtime.sendMessage({ type: 'TCC_DEV_RELOAD_POLL' }, response => {
-        if (chrome.runtime.lastError) { clearInterval(timer); return; }
-        if (response?.fingerprint) document.documentElement.setAttribute('data-tcc-dev-build', response.fingerprint);
-        if (response?.enabled === false) clearInterval(timer);
-      });
-    } catch (_) { clearInterval(timer); }
-  }
-  timer = setInterval(poll, 2000);
-  poll();
-})();

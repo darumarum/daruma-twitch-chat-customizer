@@ -27,7 +27,7 @@ function extractReferencedIds(js) {
   return ids;
 }
 
-test('popup.js element IDs all exist in popup.html and all tabs map cleanly', () => {
+test('popup.js element IDs all exist in popup.html and shortcuts stay outside scrolling settings', () => {
   const popupHtml = readText('popup/popup.html');
   const popupJs = readText('popup/popup.js');
   const htmlIds = extractHtmlIds(popupHtml);
@@ -36,17 +36,15 @@ test('popup.js element IDs all exist in popup.html and all tabs map cleanly', ()
     assert.ok(htmlIds.has(refId), `Missing element #${refId} in popup/popup.html`);
   }
 
-  const tabMatches = Array.from(popupHtml.matchAll(/data-settings-tab="([^"]+)"/g));
-  assert.deepEqual(
-    tabMatches.map((m) => m[1]),
-    ['chat', 'picker', 'rewards', 'data']
-  );
-
-  for (const m of tabMatches) {
-    const tabName = m[1];
-    assert.ok(htmlIds.has(`tab-${tabName}`), `Missing #tab-${tabName}`);
-    assert.ok(htmlIds.has(`settings-${tabName}`), `Missing #settings-${tabName}`);
+  assert.ok(!popupHtml.includes('role="tabpanel"'));
+  const shortcuts = popupHtml.slice(popupHtml.indexOf('<nav'), popupHtml.indexOf('</nav>'));
+  for (const id of ['btn-open-options','btn-auto-width']) {
+    assert.ok(shortcuts.includes('id="' + id + '"'));
+    assert.equal(popupHtml.split('id="' + id + '"').length, 2);
   }
+  assert.ok(!popupHtml.includes('デモで調整'));
+  assert.match(popupHtml, /<details>[^]*btn-clear-catalog[^]*btn-reset-settings[^]*<\/details>/);
+  for (const name of ['chat','picker','rewards','data']) assert.ok(htmlIds.has('settings-' + name));
 });
 
 test('all DEFAULT_SETTINGS.rewards keys are wired and removed options are absent in popup UI', () => {
@@ -82,7 +80,7 @@ test('all DEFAULT_SETTINGS.rewards keys are wired and removed options are absent
 
   assert.ok(
     popupHtml.indexOf('id="btn-open-options"') < popupHtml.indexOf('id="opt-keepOpenOnSelect"'),
-    'btn-open-options should appear directly below the picker section head above opt-keepOpenOnSelect'
+    'btn-open-options should appear in the fixed header above opt-keepOpenOnSelect'
   );
 });
 

@@ -9,10 +9,6 @@ const DEFAULT_OUT_DIR = path.join(ROOT_DIR, 'dist');
 const PACKAGE_FOLDER_NAME = 'twitch-chat-customizer';
 const ALLOWED_FILES = ['manifest.json', 'background.js', 'README.md'];
 const ALLOWED_DIRS = ['icons', 'shared', 'content', 'popup', 'options'];
-const DEV_STRIP_RULES = [
-  { relPath: 'background.js', marker: '// Local development only.' },
-  { relPath: 'content/main.js', marker: '// Development reloads wait' }
-];
 
 function copyDirRecursive(srcDir, destDir) {
   fs.mkdirSync(destDir, { recursive: true });
@@ -26,16 +22,6 @@ function copyDirRecursive(srcDir, destDir) {
       fs.copyFileSync(srcPath, destPath);
     }
   }
-}
-
-function stripDevSection(filePath, marker) {
-  const content = fs.readFileSync(filePath, 'utf8');
-  const idx = content.indexOf(marker);
-  if (idx === -1) {
-    throw new Error(`Development marker not found in ${filePath}: ${marker}`);
-  }
-  const stripped = content.slice(0, idx).replace(/\s+$/, '') + '\n';
-  fs.writeFileSync(filePath, stripped, 'utf8');
 }
 
 function collectManifestPaths(manifest) {
@@ -109,10 +95,6 @@ function buildDist(options = {}) {
       throw new Error(`Required runtime directory missing: ${relDir}`);
     }
     copyDirRecursive(src, path.join(stageDir, relDir));
-  }
-
-  for (const rule of DEV_STRIP_RULES) {
-    stripDevSection(path.join(stageDir, rule.relPath), rule.marker);
   }
 
   const stageManifest = JSON.parse(fs.readFileSync(path.join(stageDir, 'manifest.json'), 'utf8'));

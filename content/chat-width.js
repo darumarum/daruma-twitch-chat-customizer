@@ -13,7 +13,18 @@
     } = constants;
     const onWidthCommit = typeof options.onWidthCommit === 'function' ? options.onWidthCommit : () => {};
 
+    let auto;
+    function resolvedWidth() {
+      if (getWidthUnit() !== 'auto' || !isWidthApplicablePage()) {
+        return resolveChatWidthPx(currentSettings.width, window.innerWidth);
+      }
+      auto ||= root.TCC.createAutoChatWidth(window,
+        () => chrome.runtime.sendMessage({ type: 'TCC_CHAT_ZOOM' }), onWindowResize);
+      return auto.width(currentSettings.width.autoPoints);
+    }
+
     function getWidthUnit() {
+      if (currentSettings?.width?.chatWidthUnit === 'auto') return 'auto';
       return normalizeWidthUnit(currentSettings && currentSettings.width && currentSettings.width.chatWidthUnit);
     }
 
@@ -166,7 +177,7 @@
       const effectivePx =
         activeDragPx !== null
           ? Math.min(Math.max(240, Math.round(activeDragPx)), Math.max(240, window.innerWidth - 320))
-          : resolveChatWidthPx(currentSettings && currentSettings.width, window.innerWidth);
+          : resolvedWidth();
 
       html.classList.toggle('tcc-width-enabled', enabled);
       html.classList.toggle('tcc-chat-collapsed', enabled && collapsed);
@@ -239,6 +250,10 @@
       handleEl.style.height = `${Math.round(rect.height)}px`;
 
       if (tooltipEl && !isDragging) {
+        if (getWidthUnit() === 'auto') {
+          tooltipEl.textContent = resolvedWidth() + 'px';
+          return;
+        }
         if (getWidthUnit() === '%') {
           const pct = clampChatWidthPct(
             currentSettings && currentSettings.width
@@ -334,7 +349,7 @@
           activeDragPx = Math.round((latestPct / 100) * window.innerWidth);
           if (tooltipEl) tooltipEl.textContent = `${latestPct}%`;
         } else {
-          latestPx = clampChatWidthPx(rawPx);
+          latestPx = clampChatWidthPx(getWidthUnit() === 'auto' ? Math.min(rawPx, window.innerWidth - 320) : rawPx);
           activeDragPx = latestPx;
           if (tooltipEl) tooltipEl.textContent = `${latestPx}px`;
         }
@@ -352,6 +367,13 @@
             handleEl.releasePointerCapture(e.pointerId);
           }
         } catch (_) {}
+        if (getWidthUnit() === 'auto') {
+          if (e.type !== 'pointercancel' && latestPx !== startWidthPx) auto?.set(latestPx);
+          activeDragPx = null;
+          onWindowResize();
+          notifyTwitchLayoutResize();
+          return;
+        }
         commitWidthPatch(getWidthUnit() === '%' ? { chatWidthPct: latestPct } : { chatWidthPx: latestPx });
       }
 
@@ -361,6 +383,11 @@
       handleEl.addEventListener('dblclick', (e) => {
         e.preventDefault();
         e.stopPropagation();
+        if (getWidthUnit() === 'auto') {
+          auto?.reset();
+          onWindowResize();
+          return;
+        }
         commitWidthPatch(
           getWidthUnit() === '%'
             ? { chatWidthPct: DEFAULT_SETTINGS.width.chatWidthPct }
@@ -471,6 +498,8 @@
     }
 
     function applySettings(settings) {
+      if (settings?.width?.chatWidthUnit !== 'auto' ||
+          JSON.stringify(settings?.width?.autoPoints) !== JSON.stringify(currentSettings?.width?.autoPoints)) auto?.reset();
       currentSettings = settings || DEFAULT_SETTINGS;
       refreshColumnTarget();
     }
@@ -512,6 +541,7 @@
     }
 
     function destroy() {
+      auto?.reset();
       window.removeEventListener('resize', onWindowResize);
       if (domCheckTimer) {
         clearInterval(domCheckTimer);

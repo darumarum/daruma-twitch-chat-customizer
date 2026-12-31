@@ -417,6 +417,16 @@
     const allowedIds = extracted?.completeViewerSnapshot
       ? new Set(extractedGroups.flatMap(group => (group.emotes || []).map(emote => emote.id)))
       : Array.isArray(existingCatalog?.allowedEmoteIds) ? new Set(existingCatalog.allowedEmoteIds) : null;
+    // A partial native list may add unlocked items but never revoke access.
+    if (allowedIds && extracted?.nativeUnlocked && !extracted.completeViewerSnapshot) {
+      for (const group of extractedGroups) {
+        for (const emote of group.emotes || []) {
+          if (!channelOnlyEmotes[emote.id] || channelOnlyEmotes[emote.id] === existingCatalog?.permissionChannelId) {
+            allowedIds.add(emote.id);
+          }
+        }
+      }
+    }
     const permissionChannelId = extracted?.completeViewerSnapshot
       ? String(extracted.permissionChannelId || '') : String(existingCatalog?.permissionChannelId || '');
     // A follower-origin emote in another channel's usable list has global access

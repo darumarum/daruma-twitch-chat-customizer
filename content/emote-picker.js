@@ -800,7 +800,7 @@
       syncBtnEl = document.createElement('button');
       syncBtnEl.type = 'button';
       syncBtnEl.className = 'tcc-icon-btn';
-      syncBtnEl.title = '再同期';
+      syncBtnEl.title = 'スタンプを更新';
       syncBtnEl.innerHTML = `
         <svg width="16" height="16" viewBox="0 0 20 20" fill="currentColor">
           <path fill-rule="evenodd" d="M4 2a1 1 0 011 1v2.101a7.002 7.002 0 0111.601 2.566 1 1 0 11-1.885.666A5.002 5.002 0 005.999 7H9a1 1 0 010 2H4a1 1 0 01-1-1V3a1 1 0 011-1zm.008 9.057a1 1 0 011.276.61A5.002 5.002 0 0014.001 13H11a1 1 0 110-2h5a1 1 0 011 1v5a1 1 0 11-2 0v-2.101a7.002 7.002 0 01-11.601-2.566 1 1 0 01.61-1.276z" clip-rule="evenodd"/>
@@ -859,6 +859,7 @@
       const sep = document.createElement('div');
       sep.className = 'tcc-nav-sep';
 
+      previousNavKey = null;
       navListEl = document.createElement('div');
       navListEl.className = 'tcc-nav-list';
 
@@ -897,13 +898,18 @@
       document.body.appendChild(hostEl);
     }
 
+    let lastAttempt = 0;
     async function triggerManualSync() {
       if (deps.preview) return;
       if (isSyncing) return;
       isSyncing = true;
       if (syncBtnEl) syncBtnEl.classList.add('spinning');
       try {
-        await onRequestSync();
+        const result = await onRequestSync();
+        if (result?.ok) lastAttempt = Date.now();
+        if (syncBtnEl) {
+          syncBtnEl.title = result?.ok ? '標準の一覧を読み込みました。もう一度更新' : '一覧を取得できませんでした。もう一度更新';
+        }
       } finally {
         isSyncing = false;
         if (syncBtnEl) syncBtnEl.classList.remove('spinning');
@@ -916,10 +922,12 @@
       const btn =
         (lastAnchorButton && lastAnchorButton.isConnected && lastAnchorButton) ||
         document.querySelector('[data-a-target="emote-picker-button"]');
-      if (btn) {
-        bypassNativeClick = true;
-        btn.click();
-      }
+      if (btn) clickNative(btn);
+    }
+
+    function clickNative(btn) {
+      bypassNativeClick = true;
+      try { btn.click(); } finally { bypassNativeClick = false; }
     }
 
     function jumpToSection(sectionId) {
@@ -1353,6 +1361,7 @@
       });
     }
 
+    let previousNavKey;
     function renderBody() {
       if (!navListEl || !scrollAreaEl || !panelEl) return;
 
@@ -1374,35 +1383,43 @@
       const query = searchQuery.trim().toLowerCase();
 
       // Render left channel sidebar
-      navListEl.innerHTML = '';
-      for (let i = 0; i < orderedGroups.length; i++) {
-        const g = orderedGroups[i];
-        const isPinned = Boolean(pinnedGroupId && g.groupId === pinnedGroupId);
-        const navBtn = document.createElement('button');
-        navBtn.type = 'button';
-        navBtn.className =
-          'tcc-nav-item' +
-          (activeNavId === g.groupId ? ' active' : '') +
-          (isPinned ? ' is-current-channel' : '');
-        navBtn.dataset.groupId = g.groupId;
-        navBtn.title = g.displayName || g.login || g.groupId;
-        navBtn.appendChild(buildAvatarElement(g, 'tcc-nav-avatar', 'tcc-nav-fallback'));
+      const navKey = JSON.stringify([pinnedGroupId, orderedGroups.map(g =>
+        [g.groupId, g.displayName, g.login, g.avatarUrl])]);
+      if (navKey !== previousNavKey) {
+        previousNavKey = navKey;
+        const scrollTop = navListEl.scrollTop;
+        const nav = document.createDocumentFragment();
+        for (let i = 0; i < orderedGroups.length; i++) {
+          const g = orderedGroups[i];
+          const isPinned = Boolean(pinnedGroupId && g.groupId === pinnedGroupId);
+          const navBtn = document.createElement('button');
+          navBtn.type = 'button';
+          navBtn.className =
+            'tcc-nav-item' +
+            (activeNavId === g.groupId ? ' active' : '') +
+            (isPinned ? ' is-current-channel' : '');
+          navBtn.dataset.groupId = g.groupId;
+          navBtn.title = g.displayName || g.login || g.groupId;
+          navBtn.appendChild(buildAvatarElement(g, 'tcc-nav-avatar', 'tcc-nav-fallback'));
 
-        navBtn.addEventListener('click', (e) => {
-          e.preventDefault();
-          if (suppressNextClick) {
-            suppressNextClick = false;
-            return;
-          }
-          jumpToSection(g.groupId);
-        });
+          navBtn.addEventListener('click', (e) => {
+            e.preventDefault();
+            if (suppressNextClick) {
+              suppressNextClick = false;
+              return;
+            }
+            jumpToSection(g.groupId);
+          });
 
-        attachNavDragHandler(navBtn, g, i, orderedGroups, pinnedGroupId);
-        navListEl.appendChild(navBtn);
+          attachNavDragHandler(navBtn, g, i, orderedGroups, pinnedGroupId);
+          nav.appendChild(navBtn);
+        }
+        navListEl.replaceChildren(nav);
+        navListEl.scrollTop = scrollTop;
       }
 
       // Render right scroll sections
-      scrollAreaEl.innerHTML = '';
+      const sections = root.TCC.pickerSections(scrollAreaEl);
 
       if (orderedGroups.length === 0 && state.favorites.length === 0) {
         const empty = document.createElement('div');
@@ -1419,7 +1436,7 @@
         const retryBtn = document.createElement('button');
         retryBtn.type = 'button';
         retryBtn.className = 'tcc-btn';
-        retryBtn.textContent = '再同期';
+        retryBtn.textContent = 'スタンプを更新';
         retryBtn.addEventListener('click', () => triggerManualSync());
 
         const importBtn = document.createElement('button');
@@ -1431,7 +1448,7 @@
         btnRow.appendChild(retryBtn);
         btnRow.appendChild(importBtn);
         empty.appendChild(btnRow);
-        scrollAreaEl.appendChild(empty);
+        sections.commit(empty);
         return;
       }
 
@@ -1445,7 +1462,8 @@
           )
         : usableFavorites;
 
-      if (!query || filteredFavorites.length > 0) {
+      if ((!query || filteredFavorites.length > 0) &&
+          !sections.reuse('__favorites__', [currentTheme, query, filteredFavorites])) {
         const favSec = document.createElement('div');
         favSec.className = 'tcc-section';
         favSec.setAttribute('data-section-id', '__favorites__');
@@ -1474,7 +1492,7 @@
           }
           favSec.appendChild(grid);
         }
-        scrollAreaEl.appendChild(favSec);
+        sections.append(favSec);
       }
 
       // 2. Channel & Global Sections
@@ -1490,6 +1508,8 @@
         matchedAnyGroup = true;
 
         const isCollapsed = !query && collapsedSet.has(g.groupId);
+        if (sections.reuse(g.groupId, [currentTheme, query, isCollapsed, g.displayName, g.login,
+            g.avatarUrl, pinnedGroupId === g.groupId, emotesToShow])) continue;
         const sec = document.createElement('div');
         sec.className = 'tcc-section';
         sec.setAttribute('data-section-id', g.groupId);
@@ -1552,7 +1572,7 @@
           sec.appendChild(grid);
         }
 
-        scrollAreaEl.appendChild(sec);
+        sections.append(sec);
       }
 
       if (query && !matchedAnyGroup && filteredFavorites.length === 0) {
@@ -1562,8 +1582,8 @@
         noResTitle.className = 'tcc-empty-title';
         noResTitle.textContent = `「${searchQuery}」に一致するスタンプがありません`;
         noRes.appendChild(noResTitle);
-        scrollAreaEl.appendChild(noRes);
-      }
+        sections.commit(noRes);
+      } else sections.commit();
 
       scrollAreaEl.scrollTop = prevScrollTop;
       updateActiveNavHighlight();
@@ -1887,7 +1907,7 @@
       // Refresh viewer permissions after a minute, including subscription expiry/renewal.
       const hasGroups = state.catalog && state.catalog.groups && Object.keys(state.catalog.groups).length > 0;
       const stalePermissions = !state.catalog.permissionsUpdatedAt || Date.now() - state.catalog.permissionsUpdatedAt > 60000;
-      if ((!hasGroups || stalePermissions) && !isSyncing) {
+      if ((!hasGroups || stalePermissions) && !isSyncing && Date.now() - lastAttempt > 60000) {
         triggerManualSync();
       }
     }
@@ -2176,6 +2196,7 @@
     }
 
     return {
+      clickNative,
       init,
       updateState,
       setCurrentChannel,

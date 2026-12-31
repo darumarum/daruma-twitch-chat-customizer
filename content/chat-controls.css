@@ -1,0 +1,43 @@
+/* Keep native click targets and accessible labels. Only compress the controls
+   inside the row, so the rewards overlay keeps its original dimensions. */
+html.tcc-width-enabled :is(.right-column,.channel-root__right-column) .chat-input__buttons-container:has([data-a-target="chat-send-button"]) {
+  container: tcc-controls / inline-size;
+  flex-wrap: nowrap !important;
+  align-items: center !important;
+}
+@container tcc-controls (max-width: 335px) {
+  .chat-input__buttons-container > div { margin-inline: 0 !important; flex: 0 0 auto !important }
+  .chat-input__buttons-container > div:first-child { margin-right:auto !important }
+  .chat-input__buttons-container :is(.community-points-summary button,[data-a-target="chat-send-button"]) :is([data-a-target="tw-core-button-label-text"],div:has(> [data-a-target="tw-core-button-label-text"])) {
+    padding-inline: 2px !important;
+    white-space: nowrap !important;
+  }
+  .chat-input__buttons-container [data-a-target="chat-send-button"] { min-width:0 !important; font-size:12px !important }
+}
+@container tcc-controls (max-width: 295px) {
+  .chat-input__buttons-container [data-a-target="chat-send-button"] {
+    width:32px !important;
+    padding:0 !important;
+    position:relative;
+  }
+  .chat-input__buttons-container [data-a-target="chat-send-button"] > div {
+    position:absolute !important;
+    width:1px !important;
+    overflow:hidden !important;
+    clip-path:inset(50%) !important;
+  }
+  .chat-input__buttons-container [data-a-target="chat-send-button"]::after {
+    content:"";
+    width:16px;
+    height:16px;
+    background:currentColor;
+    clip-path:polygon(0 4%,100% 50%,0 96%,14% 57%,62% 50%,14% 43%);
+  }
+}
+@container tcc-controls (max-width: 260px) {
+  .chat-input__buttons-container .community-points-summary button > div { zoom:.82 }
+  .chat-input__buttons-container > div:has([data-a-target="chat-settings"]) > div {
+    margin-inline:0 !important;
+    padding-inline:0 !important;
+  }
+}

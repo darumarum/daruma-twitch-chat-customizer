@@ -18,13 +18,8 @@
     clampRewardsHeightPx
   } = constants;
 
-  const TAB_STORAGE_KEY = 'tcc_popup_active_tab';
-
   const els = {
     extVersion: document.getElementById('ext-version'),
-    dotChat: document.getElementById('dot-chat'),
-    dotPicker: document.getElementById('dot-picker'),
-    dotRewards: document.getElementById('dot-rewards'),
     enabled: document.getElementById('opt-enabled'),
     chatEnabled: document.getElementById('opt-chatEnabled'),
     hideRankings: document.getElementById('opt-hideRankings'),
@@ -36,6 +31,7 @@
     chatWidthUnit: document.getElementById('opt-chatWidthUnit'),
     chatWidthPx: document.getElementById('opt-chatWidthPx'),
     valChatWidthPx: document.getElementById('val-chatWidthPx'),
+    btnAuto: document.getElementById('btn-auto-width'),
     btnResetWidth: document.getElementById('btn-reset-width'),
     showResizeHandle: document.getElementById('opt-showResizeHandle'),
     keepOpenOnSelect: document.getElementById('opt-keepOpenOnSelect'),
@@ -194,14 +190,8 @@
         ? chrome.runtime.getManifest().version
         : '';
     if (els.extVersion && ver) {
-      els.extVersion.textContent = ` · v${ver}`;
+      els.extVersion.textContent = `v${ver}`;
     }
-  }
-
-  function updateTabDot(dotEl, isOn, isActive) {
-    if (!dotEl) return;
-    dotEl.classList.toggle('is-on', Boolean(isOn));
-    dotEl.classList.toggle('is-paused', !isActive);
   }
 
   let statusTimer = null;
@@ -246,6 +236,12 @@
       val: chatUnit === '%' ? clampChatWidthPct(width.chatWidthPct) : clampChatWidthPx(width.chatWidthPx),
       range: chatUnit === '%' ? WIDTH_RANGES.width.pct : WIDTH_RANGES.width.px
     });
+    const automatic = width.chatWidthUnit === 'auto';
+    document.getElementById('auto-hint').hidden = !automatic;
+    if (automatic) syncUnitToggleUI(els.chatWidthUnit, 'auto');
+    for (const el of [els.chatWidthPx, els.valChatWidthPx, els.btnResetWidth]) {
+      el.style.display = automatic ? 'none' : '';
+    }
     els.showResizeHandle.checked = Boolean(width.showResizeHandle);
 
     els.keepOpenOnSelect.checked = Boolean(picker.keepOpenOnSelect);
@@ -312,9 +308,6 @@
       els.rowRewardsPrecheckAvailability.classList.toggle('is-disabled', !oneClickOn);
     }
 
-    updateTabDot(els.dotChat, chatOn, active);
-    updateTabDot(els.dotPicker, pickerOn, active);
-    updateTabDot(els.dotRewards, rewardsOn, active);
   }
 
   async function refresh() {
@@ -404,6 +397,15 @@
     if (unitGroupEl) {
       Array.from(unitGroupEl.querySelectorAll('[data-unit]')).forEach((btn) => {
         btn.addEventListener('click', () => {
+          if (section === 'width' && (btn.dataset.unit === 'auto' || latestSettings.width.chatWidthUnit === 'auto')) {
+            const patch = { width: { chatWidthUnit: btn.dataset.unit } };
+            clearPendingSliderKey(section, pxKey);
+            clearPendingSliderKey(section, pctKey);
+            renderSettings(deepMergeSettings(latestSettings, patch));
+            queuePreview(patch, null);
+            storage.saveSettings(patch);
+            return;
+          }
           const nextUnit = normalizeWidthUnit(btn.dataset.unit);
           if (activeUnit() === nextUnit) return;
           clearPendingSliderKey(section, pxKey);
@@ -428,36 +430,6 @@
   }
 
   function bindEvents() {
-    const tabs = Array.from(document.querySelectorAll('[data-settings-tab]'));
-    function selectTab(selected, save = true) {
-      tabs.forEach(tab => {
-        const active = tab === selected;
-        tab.setAttribute('aria-selected', String(active));
-        tab.tabIndex = active ? 0 : -1;
-        document.getElementById(`settings-${tab.dataset.settingsTab}`).hidden = !active;
-      });
-      if (save) {
-        try {
-          localStorage.setItem(TAB_STORAGE_KEY, selected.dataset.settingsTab);
-        } catch (_) {}
-      }
-    }
-    try {
-      const savedTabName = localStorage.getItem(TAB_STORAGE_KEY);
-      const savedTab = savedTabName && tabs.find(t => t.dataset.settingsTab === savedTabName);
-      if (savedTab) selectTab(savedTab, false);
-    } catch (_) {}
-    tabs.forEach((tab, index) => {
-      tab.addEventListener('click', () => selectTab(tab));
-      tab.addEventListener('keydown', event => {
-        let target;
-        if (event.key === 'ArrowRight') target = tabs[(index + 1) % tabs.length];
-        if (event.key === 'ArrowLeft') target = tabs[(index + tabs.length - 1) % tabs.length];
-        if (event.key === 'Home') target = tabs[0];
-        if (event.key === 'End') target = tabs[tabs.length - 1];
-        if (target) { event.preventDefault(); selectTab(target); target.focus(); }
-      });
-    });
     document.querySelector('.file-btn').addEventListener('keydown', event => {
       if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); els.inputImport.click(); }
     });
@@ -492,6 +464,13 @@
       clampPct: clampChatWidthPct,
       openPicker: null
     });
+    els.btnAuto.addEventListener('click', () => {
+      chrome.windows.create({
+        url: chrome.runtime.getURL('options/auto-width.html'),
+        type: 'popup', width: 1120, height: 700
+      });
+    });
+
     els.btnResetWidth.addEventListener('click', () => {
       const unit = normalizeWidthUnit(latestSettings?.width?.chatWidthUnit);
       const isPct = unit === '%';
@@ -609,7 +588,7 @@
             return;
           }
           refresh();
-          setStatus(res && res.ok ? 'スタンプを同期しました' : '同期を実行しました');
+          setStatus(res && res.ok ? '標準のスタンプ一覧を読み込みました' : '一覧を取得できませんでした。Twitchのチャットを開いてください');
         });
       });
     });
@@ -647,11 +626,13 @@
     });
 
     els.btnClearCatalog.addEventListener('click', async () => {
+      if (!confirm('保存したスタンプ一覧を消去しますか？ お気に入りと並び順は残ります。')) return;
       await storage.clearCatalog();
       await refresh();
       setStatus('スタンプキャッシュを消去しました（お気に入り・順番は保持）');
     });
 
+    document.querySelector('details').addEventListener('toggle', disarmReset);
     let resetArmTimer = null;
     function disarmReset() {
       if (resetArmTimer) {

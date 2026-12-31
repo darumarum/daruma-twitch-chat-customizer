@@ -138,7 +138,21 @@ function setupFullPicker(extraDeps = {}) {
         cls.split(/\s+/).filter(Boolean).forEach(c => classSet.add(c));
       },
       classList: makeClassList(classSet),
-      setAttribute(k, v) { this.attributes[k] = String(v); },
+      setAttribute(k, v) {
+        this.attributes[k] = String(v);
+        if (k === 'data-section-id') this.dataset.sectionId = String(v);
+      },
+      remove() { this.parentNode?.removeChild(this); },
+      replaceChildren(fragment) {
+        this.children = [];
+        for (const child of fragment.children) this.appendChild(child);
+      },
+      insertBefore(child, before) {
+        child.remove();
+        if (!before) return this.appendChild(child);
+        this.children.splice(this.children.indexOf(before), 0, child);
+        child.parentNode = this;
+      },
       getAttribute(k) { return this.attributes[k] ?? null; },
       addEventListener(type, fn) { (listeners[type] ||= []).push(fn); },
       appendChild(child) {
@@ -198,6 +212,7 @@ function setupFullPicker(extraDeps = {}) {
     documentElement,
     body,
     createElement: makeEl,
+    createDocumentFragment: () => makeEl('fragment'),
     addEventListener(type, fn) { (docListeners.get(type) || docListeners.set(type, []).get(type)).push(fn); },
     removeEventListener(type, fn) {
       const arr = docListeners.get(type);
@@ -256,6 +271,7 @@ function setupFullPicker(extraDeps = {}) {
     document,
     window
   };
+  vm.runInNewContext(fs.readFileSync(require.resolve('../content/picker-sections.js'), 'utf8'), context);
   vm.runInNewContext(fs.readFileSync(require.resolve('../content/emote-picker.js'), 'utf8'), context);
 
   const sizeCommits = [];
@@ -291,6 +307,27 @@ function setupFullPicker(extraDeps = {}) {
     getBodyRenderCount: () => bodyRenderCount
   };
 }
+
+test('sync keeps the same emote image and channel icon when only the catalog timestamp changes', () => {
+  const app = setupFullPicker();
+  app.picker.open();
+  const find = (node, name) => {
+    if (node.classList.contains(name)) return node;
+    for (const el of [...node.children, ...(node.shadowRoot ? [node.shadowRoot] : [])]) {
+      const match = find(el, name);
+      if (match) return match;
+    }
+  };
+  const image = find(app.body,'tcc-emote-img');
+  const icon = find(app.body,'tcc-nav-item');
+  assert.ok(image && icon);
+  app.picker.updateState({ catalog: {
+    groups: { global: { groupId:'global', type:'global', displayName:'グローバル',
+      emotes:[{ id:'25', token:'Kappa', assetType:'STATIC' }] } }, updatedAt:2
+  } });
+  assert.equal(find(app.body,'tcc-emote-img'),image);
+  assert.equal(find(app.body,'tcc-nav-item'),icon);
+});
 
 function messageComposer(app, label = 'シェア', disabled = false) {
   const input = { value: 'Kappa', isConnected: true, querySelector: () => null,

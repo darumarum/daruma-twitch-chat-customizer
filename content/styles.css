@@ -156,6 +156,9 @@ html.tcc-hide-rankings .chat-room__content > div:has(button[aria-label*="ラン�
 html.tcc-hide-rankings .chat-room__content > div:has(button[aria-label*="leaderboard" i]) {
   display: none !important;
 }
-html.tcc-hide-drops-notifications [data-tcc-drops-notification] {
-  display: none !important;
+
+html.tcc-reading-emotes :is([data-a-target="emote-picker"], .emote-picker) {
+  opacity: 0 !important;
+  pointer-events: none !important;
+  transition: none !important;
 }

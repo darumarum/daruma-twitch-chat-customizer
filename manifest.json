@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Twitch Chat Customizer",
-  "version": "1.0.24",
+  "version": "1.0.27",
   "description": "Twitchのコメント欄の横幅調整、共有スタンプピッカー、コンパクトなチャネポピッカーを追加します。",
   "permissions": [
     "storage"
@@ -39,7 +39,7 @@
         "https://dashboard.twitch.tv/*"
       ],
       "js": [
-        "content/drops-notifications.js",
+        "content/native-emotes.js",
         "content/page-bridge.js",
         "content/rewards-state.js"
       ],
@@ -54,14 +54,18 @@
       ],
       "css": [
         "content/styles.css",
+        "content/chat-controls.css",
         "content/rewards.css"
       ],
       "js": [
         "shared/constants.js",
         "shared/emote-parser.js",
         "shared/storage.js",
+        "content/auto-chat-width.js",
         "content/chat-width.js",
+        "content/picker-sections.js",
         "content/emote-picker.js",
+        "content/native-sync.js",
         "content/main.js",
         "content/rewards.js"
       ],

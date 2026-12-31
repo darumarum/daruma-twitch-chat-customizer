@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>チャット幅の自動調整</title>
+<link rel="stylesheet" href="auto-width.css">
+<script defer src="../shared/constants.js"></script>
+<script defer src="../content/auto-chat-width.js"></script>
+<script defer src="demo-window.js"></script>
+<script defer src="width-chart.js"></script>
+<script defer src="auto-width.js"></script>
+</head>
+<body>
+<header>
+  <div><h1>チャット幅の自動調整</h1>
+  <p>普段の窓の大きさにして、紫の線を動かします。<span id="modeHint" hidden>反映するには設定の「幅の指定」で「自動」を選択してください。</span></p></div>
+  <div class="tools">
+    <div title="モニターと倍率から推定した実寸">ウィンドウ幅（推定） <output id="windowSize"></output>　→　チャット <output id="chatSize"></output></div>
+    <button id="save" disabled>この幅を保存</button>
+  </div>
+</header>
+<main>
+  <section aria-label="配信デモ">
+    <span class="live">配信デモ</span>
+    <svg viewBox="0 0 800 450" aria-hidden="true">
+      <defs>
+        <linearGradient id="sky" x2="0" y2="1">
+          <stop stop-color="#393178"/><stop offset=".44" stop-color="#cc79af"/>
+          <stop offset=".67" stop-color="#ffb78c"/><stop offset="1" stop-color="#594887"/>
+        </linearGradient>
+        <path id="fir" d="M0 0l-10 33 5-2-12 26 9-3-14 28h44L8 54l9 3L5 31l5 2Z"/>
+        <g id="woods"><use href="#fir"/><use href="#fir" x="26" y="-24"/><use href="#fir" x="54" y="5"/></g>
+      </defs>
+      <rect width="800" height="450" fill="url(#sky)"/>
+      <circle cx="476" cy="202" r="60" fill="#ffebc5"/>
+      <path fill="#8d558a" d="M0 190L145 124 190 163 246 151 413 244 482 258 616 172 652 187 800 108V293H0Z"/>
+      <path fill="#563976" d="M0 152L143 195 180 190 337 270 414 287H0M800 147L716 165 578 266 509 286H800"/>
+      <path stroke="#ffd5b2" stroke-width="3" d="M430 293h83m-65 8h51m-67 8h45m8 0h18m-49 12h49m-66 13h34m-8 10h48m-63 16h40"/>
+      <g fill="#32255a"><use href="#woods" x="160" y="206"/><use href="#woods" x="660" y="195"/>
+      <path d="M0 213L260 289 384 307 0 321M800 183L620 290 556 301 800 320"/></g>
+      <g fill="#181735"><use href="#woods" transform="translate(0 137) scale(3)"/><use href="#woods" x="184" y="295"/>
+      <use href="#woods" transform="translate(690 205) scale(2)"/>
+      <path d="M0 300L228 362 359 378 440 437 800 311V450H0Z"/></g>
+    </svg>
+    <div class="graph">
+      <div class="legend">自動幅の曲線 <small>● 現在</small></div>
+      <div id="chart">
+        <div class="x"></div><div class="y"></div>
+        <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path fill="none" stroke="#bf94ff" stroke-width="3" vector-effect="non-scaling-stroke"/></svg>
+        <div class="current"></div><div class="dots"></div>
+      </div>
+      <div id="choice"><span id="selection">保存した点を選んで編集</span><button id="edit" hidden>編集</button></div>
+    </div>
+  </section>
+  <aside>
+    <div id="divider" role="separator" tabindex="0" aria-orientation="vertical" aria-label="チャット幅" title="ドラッグまたは左右キーで調整、ダブルクリックで戻す"></div>
+    <h2>チャット</h2>
+    <div class="messages">
+      <p><b>yuzu_98</b> こんばんは！</p><p><b>夜ふかし</b> 間に合った〜</p>
+      <p><b>minato</b> この景色、すごくきれい</p><p><b>kuma3</b> ここ前に来た場所かな？</p>
+      <p><b>しろ</b> 夕焼けの時間に来ると雰囲気が全然違うね</p>
+      <p><b>minato</b> ナイス！ 🎉</p><p><b>夜ふかし</b> 次は山の向こうまで行けそう</p>
+      <p><b>kuma3</b> いってみよう</p>
+    </div>
+    <div class="input">メッセージを送信 <span>☺</span></div>
+  </aside>
+</main>
+<footer><strong>基準点</strong><div id="points"></div><div role="status" id="status"></div></footer>
+</body></html>
